@@ -431,7 +431,7 @@ function aimLabSelect(i){aimLabWeaponIndex=Math.max(0,Math.min(aimLabWeaponIds.l
 function createAimLabPanel(){if(aimLabPanel)aimLabPanel.remove();aimLabPanel=document.createElement('section');aimLabPanel.id='aimLabPanel';aimLabPanel.innerHTML=`<div class="aimlab-title">AIM LAB <small>ТРЕНИРОВКА · ИГРОВОЕ ОРУЖИЕ</small></div><div class="aimlab-stats" data-aim-stats></div><div class="aimlab-tools">${aimLabWeaponNames.map((name,i)=>`<button type="button" data-aim-weapon="${i}"><b>${i+1}</b> ${name}</button>`).join('')}</div><small class="aimlab-hint">1–9 — выбор оружия · ЛКМ — стрелять по сферам · ESC — меню · НЕ ВЛИЯЕТ НА РЕЙТИНГ</small>`;document.body.append(aimLabPanel);aimLabPanel.querySelectorAll('[data-aim-weapon]').forEach(b=>b.addEventListener('click',()=>aimLabSelect(Number(b.dataset.aimWeapon))));aimLabRefresh();}
 function aimLabShoot(){const now=performance.now(),p=weaponDefs[weapon];if(!p||weapon===3||now-aimLabLastShot<p.delay)return;aimLabLastShot=now;aimLabShots++;raycaster.setFromCamera(new THREE.Vector2((Math.random()-.5)*p.spread,(Math.random()-.5)*p.spread),camera);raycaster.far=90;const hits=raycaster.intersectObjects(aimLabTargets,true);if(hits.length){const target=aimLabTargets.find(t=>t===hits[0].object.parent);if(target){aimLabHits++;resetAimLabTarget(target);}}aimLabRefresh();}
 function clearAimLabPanel(){if(aimLabPanel){aimLabPanel.remove();aimLabPanel=null;}aimLabActive=false;}
-const CUSTOM_MAP_URL='https://fable-strike-api.kvana6200.workers.dev/assets/custom-map.glb';
+const CUSTOM_MAP_URL='https://raw.githubusercontent.com/kvana6200-bit/fablestrike2/main/assets/maps/my_map/Aimka%201%20.glb';
 let customMapPromise=null;
 let customMapFloorMeshes=[];
 let customMapMainFloor=null;
