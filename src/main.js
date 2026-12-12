@@ -241,7 +241,7 @@ const aimLabTargets=[];let aimLabActive=false,aimLabWeaponIndex=0,aimLabShots=0,
 const aimLabWeaponIds=[1,2,4,5,6,7,8,9,10];
 const aimLabWeaponNames=['AK-47','USP-S','GLOCK-18','DESERT EAGLE','UMP-45','M4A1-S','AWP','MP7','P90'];
 const storedMap=localStorage.getItem('rebornMap');
-const selectedMap=['urban','factory','custom','aimlab','neon'].includes(storedMap)?storedMap:'sandstone';
+const selectedMap=['urban','factory','custom','aimlab'].includes(storedMap)?storedMap:'sandstone';
 let ctSpawnPoints=[],tSpawnPoints=[];
 if(selectedMap==='aimlab'){
  const floor=material(0x182b36),wall=material(0x263e4b),trim=material(0x3e6474);
@@ -335,41 +335,6 @@ if(selectedMap==='aimlab'){
   crate(30,30,2.2,1.25,1.8,woodDark);
   block(5,1.05,3,2.2,2.1,1.5,metal);
   block(-7,.75,27,1.8,1.5,1.5,crateMat);
-}else if(selectedMap==='neon'){
-  // NEON ATRIUM — abstract, low-poly arcade environment.
-  scene.background=new THREE.Color(0x101b2c);
-  scene.fog=new THREE.Fog(0x101b2c,55,115);
-  sun.color.setHex(0x9acbff);sun.intensity=1.0;sun.position.set(-18,32,14);
-  const floor=material(0x263448,.88),wall=material(0x34445b,.82),dark=material(0x172638,.92);
-  const cyan=material(0x25c8d8,.45),violet=material(0x8c65d8,.5),pink=material(0xe66ca8,.55);
-  block(0,-.22,0,72,.44,72,floor,false);
-  block(0,5,-36,72,10,1.2,wall);block(0,5,36,72,10,1.2,wall);
-  block(-36,5,0,1.2,10,72,wall);block(36,5,0,1.2,10,72,wall);
-  // Decorative color bands and broad geometric sculptures.
-  for(let i=-3;i<=3;i++){
-    const x=i*9;
-    block(x,.04,0,5,.08,68,i%2===0?dark:floor,false);
-    block(x,5.15,-35.25,4,.12,.08,i%2===0?cyan:violet,false);
-    block(x,5.15,35.25,4,.12,.08,i%2===0?pink:cyan,false);
-  }
-  for(const [x,z,r,h,mat] of [
-    [-23,-22,2.4,7,cyan],[23,-22,2.4,7,violet],
-    [-23,22,2.4,7,pink],[23,22,2.4,7,cyan],
-    [0,-25,3.2,5,violet],[0,25,3.2,5,pink]
-  ]){
-    const pillar=new THREE.Mesh(new THREE.CylinderGeometry(r*.72,r,h,8),mat);
-    pillar.position.set(x,h/2,z);mapRoot.add(pillar);
-  }
-  for(const [x,z,mat] of [[-12,0,cyan],[12,0,violet],[0,-12,pink],[0,12,cyan]]){
-    const ring=new THREE.Mesh(new THREE.TorusGeometry(3.2,.18,8,32),mat);
-    ring.rotation.x=Math.PI/2;ring.position.set(x,3.6,z);mapRoot.add(ring);
-  }
-  for(const x of [-27,-9,9,27]){
-    const lamp=new THREE.PointLight(x<0?0x35d9e8:0xb17cff,.7,20,2);
-    lamp.position.set(x,8,0);scene.add(lamp);
-  }
-  ctSpawnPoints=[[-25,-25],[-22,-25],[-25,-22],[-22,-22]];
-  tSpawnPoints=[[25,25],[22,25],[25,22],[22,22]];
 }else if(selectedMap==='sandstone'){
   // SANDSTONE YARD — separate compact desert arena.
   const paleStone=material(0xc9b58e), lightStone=material(0xe0d0aa), shadowStone=material(0x77664c);
