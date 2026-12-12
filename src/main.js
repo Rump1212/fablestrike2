@@ -241,7 +241,7 @@ const aimLabTargets=[];let aimLabActive=false,aimLabWeaponIndex=0,aimLabShots=0,
 const aimLabWeaponIds=[1,2,4,5,6,7,8,9,10];
 const aimLabWeaponNames=['AK-47','USP-S','GLOCK-18','DESERT EAGLE','UMP-45','M4A1-S','AWP','MP7','P90'];
 const storedMap=localStorage.getItem('rebornMap');
-const selectedMap=['urban','factory','custom','aimlab'].includes(storedMap)?storedMap:'sandstone';
+const selectedMap=['urban','factory','custom','aimlab','aimka1'].includes(storedMap)?storedMap:'sandstone';
 let ctSpawnPoints=[],tSpawnPoints=[];
 if(selectedMap==='aimlab'){
  const floor=material(0x182b36),wall=material(0x263e4b),trim=material(0x3e6474);
@@ -431,13 +431,14 @@ function aimLabSelect(i){aimLabWeaponIndex=Math.max(0,Math.min(aimLabWeaponIds.l
 function createAimLabPanel(){if(aimLabPanel)aimLabPanel.remove();aimLabPanel=document.createElement('section');aimLabPanel.id='aimLabPanel';aimLabPanel.innerHTML=`<div class="aimlab-title">AIM LAB <small>ТРЕНИРОВКА · ИГРОВОЕ ОРУЖИЕ</small></div><div class="aimlab-stats" data-aim-stats></div><div class="aimlab-tools">${aimLabWeaponNames.map((name,i)=>`<button type="button" data-aim-weapon="${i}"><b>${i+1}</b> ${name}</button>`).join('')}</div><small class="aimlab-hint">1–9 — выбор оружия · ЛКМ — стрелять по сферам · ESC — меню · НЕ ВЛИЯЕТ НА РЕЙТИНГ</small>`;document.body.append(aimLabPanel);aimLabPanel.querySelectorAll('[data-aim-weapon]').forEach(b=>b.addEventListener('click',()=>aimLabSelect(Number(b.dataset.aimWeapon))));aimLabRefresh();}
 function aimLabShoot(){const now=performance.now(),p=weaponDefs[weapon];if(!p||weapon===3||now-aimLabLastShot<p.delay)return;aimLabLastShot=now;aimLabShots++;raycaster.setFromCamera(new THREE.Vector2((Math.random()-.5)*p.spread,(Math.random()-.5)*p.spread),camera);raycaster.far=90;const hits=raycaster.intersectObjects(aimLabTargets,true);if(hits.length){const target=aimLabTargets.find(t=>t===hits[0].object.parent);if(target){aimLabHits++;resetAimLabTarget(target);}}aimLabRefresh();}
 function clearAimLabPanel(){if(aimLabPanel){aimLabPanel.remove();aimLabPanel=null;}aimLabActive=false;}
-const CUSTOM_MAP_URL='https://raw.githubusercontent.com/kvana6200-bit/fablestrike2/main/assets/maps/my_map/Aimka%201%20.glb';
+const CUSTOM_MAP_URL='https://fable-strike-api.kvana6200.workers.dev/assets/custom-map.glb';
+const AIMKA1_MAP_URL='https://raw.githubusercontent.com/kvana6200-bit/fablestrike2/main/assets/maps/my_map/Aimka%201%20.glb';
 let customMapPromise=null;
 let customMapFloorMeshes=[];
 let customMapMainFloor=null;
 const customMapGroundRay=new THREE.Raycaster();
 function customMapGroundY(x,z){
-  if(selectedMap!=='custom'||!customMapFloorMeshes.length)return 0;
+  if(!['custom','aimka1'].includes(selectedMap)||!customMapFloorMeshes.length)return 0;
   customMapGroundRay.set(new THREE.Vector3(x,100000,z),new THREE.Vector3(0,-1,0));
   customMapGroundRay.far=200000;
   const hits=customMapGroundRay.intersectObjects(customMapFloorMeshes,false);
@@ -473,7 +474,7 @@ async function loadCustomMap(){
       return 'https://raw.githubusercontent.com/kvana6200-bit/fablestrike2/main/assets/maps/my_map/textures/'+encodeURIComponent(filename).replace(/%2F/gi,'/');
     });
     const loader=new GLTFLoader(manager);
-    loader.load(CUSTOM_MAP_URL,gltf=>{
+    loader.load(selectedMap==='aimka1'?AIMKA1_MAP_URL:CUSTOM_MAP_URL,gltf=>{
       try{
         mapRoot.clear();solids.length=0;mapRoot.scale.setScalar(1);mapRoot.position.set(0,0,0);
         const model=gltf.scene;mapRoot.add(model);mapRoot.updateMatrixWorld(true);
@@ -1341,8 +1342,8 @@ function shoot(){
   // Recoil moves the weapon model only; camera orientation remains controlled by mouse input.
 }
 async function startMatch(){
-  if(selectedMap==='custom'){
-    try{notify('ЗАГРУЗКА ПОЛЬЗОВАТЕЛЬСКОЙ КАРТЫ…');await loadCustomMap();}
+  if(selectedMap==='custom'||selectedMap==='aimka1'){
+    try{notify(selectedMap==='aimka1'?'ЗАГРУЗКА AIMKA 1…':'ЗАГРУЗКА ПОЛЬЗОВАТЕЛЬСКОЙ КАРТЫ…');await loadCustomMap();}
     catch(error){console.error(error);notify('ОШИБКА КАРТЫ: '+error.message);throw error;}
   }
   setLoop('menu_music',false);
@@ -1630,7 +1631,7 @@ function animate(now){
       if(collides(camera.position.x,oldZ))camera.position.x=oldX;
       if(collides(camera.position.x,camera.position.z))camera.position.z=oldZ;
       velocityY-=16*dt;camera.position.y+=velocityY*dt;
-      const floorEye=(selectedMap==='custom'?customMapGroundY(camera.position.x,camera.position.z):0)+(move.crouch?1.12:1.7);
+      const floorEye=(['custom','aimka1'].includes(selectedMap)?customMapGroundY(camera.position.x,camera.position.z):0)+(move.crouch?1.12:1.7);
       if(camera.position.y<floorEye){camera.position.y=floorEye;velocityY=0;grounded=true;}
       if(grounded)camera.position.y+=(floorEye-camera.position.y)*Math.min(1,dt*16);
       if(grounded&&moving)playerWalkPhase+=dt*(move.shift?13:move.crouch?6:9);
