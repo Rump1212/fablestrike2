@@ -872,7 +872,8 @@ function fitImportedWeapon(model,id){
   model.position.y-=center.y;
   model.position.z-=center.z;
   model.position.add(new THREE.Vector3(.34,-.30,-.66));
-  model.rotation.z+=id===3?0:0;
+  // All imported models face the opposite direction in their source files: turn them 180 degrees.
+  model.rotation.y+=Math.PI;
 }
 for(const [idText,file] of Object.entries(importedWeaponFiles)){
   const id=Number(idText);
