@@ -957,7 +957,8 @@ const handsTransforms=(()=>{
     5:{x:0.24,y:-0.20,z:-0.38,rx:0,ry:70,rz:0,scale:1},
     6:{x:0.12,y:-0.19,z:-0.15,rx:0,ry:63,rz:0,scale:1},
     7:{x:0.24,y:-0.21,z:-0.29,rx:0,ry:60,rz:0,scale:1},
-    8:{x:0.16,y:-0.14,z:-0.30,rx:0,ry:61,rz:0,scale:1}
+    8:{x:0.16,y:-0.14,z:-0.30,rx:0,ry:61,rz:0,scale:1},
+    9:{x:0.14,y:-0.18,z:-0.22,rx:0,ry:66,rz:6,scale:0.961}
   };
   for(const [id,transform] of Object.entries(presets))defaults[id]={...transform};
   // Keep the player's saved editor adjustments above the shipped presets.
