@@ -450,7 +450,7 @@ function customMapGroundY(x,z){
   if(floorY!==null)return floorY;
   // Fallback for imported maps whose floor normals face downward or are not raycastable.
   if(customMapMainFloor){
-    const box=new THREE.Box3().setFromObject(customMapMainFloor);
+    const box=new THREE.Box3().setFromObject(customMapMainFloor.object);
     if(x>=box.min.x&&x<=box.max.x&&z>=box.min.z&&z<=box.max.z)return box.max.y;
   }
   return 0;
@@ -497,7 +497,7 @@ async function loadCustomMap(){
           if(!object.isMesh||object.isSkinnedMesh||object.userData.noCollision||object.name.startsWith('NO_COLLISION'))return;
           const box=new THREE.Box3().setFromObject(object),dim=box.getSize(new THREE.Vector3());
           // Walkable floor meshes provide ground height, not blocking wall collisions.
-          if(object===customMapMainFloor||dim.y<1.15||dim.x>size.x*.78||dim.z>size.z*.78)return;
+          if(object===customMapMainFloor?.object||dim.y<1.15||dim.x>size.x*.78||dim.z>size.z*.78)return;
           // Ignore broad, thin horizontal surfaces (floors, ramps, platforms).
           if(dim.y<2.2&&dim.x*dim.z>16)return;
           solids.push({minX:box.min.x,maxX:box.max.x,minZ:box.min.z,maxZ:box.max.z,mesh:object});
