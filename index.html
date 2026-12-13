@@ -177,14 +177,19 @@
   <div class="loading-progress"><p id="loadingText">Подготавливаем игровой мир…</p><div class="loading-track"><i></i></div><small>ЗАГРУЗКА ИГРОВОГО МИРА</small></div>
 </div>
 </div>
-<div id="hud">
+<div id="hud" class="cs-match-hud">
 <button id="buyShortcut" type="button" aria-label="Открыть закупку">ЗАКУПКА <kbd>B</kbd></button>
-<div class="topline"><span class="brand">REBORN <b>COMPETITIVE</b></span><span class="round-info"><b id="round">РАУНД 1 / 24</b><br><span id="timer">01:40</span></span><span class="team-score"><b id="score">0 : 0</b><small>BLUE&nbsp;&nbsp;&nbsp; RED</small></span></div>
+<div class="cs-radar" aria-label="Тактический радар">
+  <div class="radar-grid"></div><div class="radar-sweep"></div>
+  <span class="radar-player"></span><span class="radar-north">N</span>
+</div>
+<div class="cs-money" id="hudMoney">$800</div>
+<div class="topline"><span class="brand">FABLE STRIKE 2</span><span class="team-score"><small>CT</small><b id="score">0 : 0</b><small>T</small></span><span class="round-info"><b id="round">РАУНД 1 / 24</b><span id="timer">01:40</span></span></div>
 <div id="killFeed" aria-live="polite"></div><div class="crosshair">+</div><div id="awpScope" aria-hidden="true"><div class="scope-shade"></div><div class="scope-line scope-h"></div><div class="scope-line scope-v"></div><div class="scope-center"></div></div>
 <div class="bottom">
-<div class="stat health"><small>ЗДОРОВЬЕ</small><strong id="health">100</strong></div><div class="stat"><small>БРОНЯ</small><strong id="armor">100</strong></div>
-
-<div class="weapon"><small id="weaponName">AK-47</small><strong id="ammo">30 / 90</strong></div>
+  <div class="stat health"><span class="hud-stat-icon">♥</span><div><small>ЗДОРОВЬЕ</small><strong id="health">100</strong></div></div>
+  <div class="stat armor"><span class="hud-stat-icon">⬟</span><div><small>БРОНЯ</small><strong id="armor">0</strong></div></div>
+  <div class="weapon"><small id="weaponName">USP-S</small><strong id="ammo">12 / 36</strong></div>
 </div><div id="toast"></div>
 </div>
 <div id="buyMenu" class="buy-overlay cs2-buy" aria-hidden="true">
