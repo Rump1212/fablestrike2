@@ -1361,20 +1361,34 @@ function reload(){
     const count=Math.min(def.mag-ammo,reserve);ammo+=count;reserve-=count;saveActiveWeaponAmmo();reloading=false;hudUpdate();
   },def.reload);
 }
+const importedMapCollisionRay=new THREE.Raycaster();
+const importedMapCollisionDirections=Array.from({length:16},(_,i)=>new THREE.Vector3(Math.cos(i*Math.PI/8),0,Math.sin(i*Math.PI/8)));
+function importedMapMeshBlocksPlayer(x,z,r,feetY,bodyHeight){
+  const minY=feetY+.18,maxY=feetY+bodyHeight-.18;
+  const nearby=solids.filter(s=>{
+    if(!s.mesh||x+r<=s.minX||x-r>=s.maxX||z+r<=s.minZ||z-r>=s.maxZ)return false;
+    if(Number.isFinite(s.minY)&&Number.isFinite(s.maxY)&&(maxY<=s.minY||minY>=s.maxY))return false;
+    return true;
+  });
+  if(!nearby.length)return false;
+  const meshes=nearby.map(s=>s.mesh),heights=[minY+.12,(minY+maxY)*.5,maxY-.12];
+  // Bounding boxes are broad-phase only. Actual blocking is tested against GLB triangles.
+  for(const y of heights)for(const dir of importedMapCollisionDirections){
+    const origin=new THREE.Vector3(x+dir.x*(r+.10),y,z+dir.z*(r+.10));
+    importedMapCollisionRay.set(origin,dir.clone().negate());
+    importedMapCollisionRay.near=0;
+    importedMapCollisionRay.far=r+.10;
+    if(importedMapCollisionRay.intersectObjects(meshes,false).length)return true;
+  }
+  return false;
+}
 function collides(x,z,r=.38,feetY=null,bodyHeight=1.8){
-  // Imported maps use measured bounds and only block the player when the obstacle
-  // overlaps the player's vertical body. This prevents ceilings/upper props from
-  // becoming invisible walls at floor level.
+  // Imported maps retain their outer boundary; object collisions use actual GLB geometry.
   if(selectedMap==='custom'||selectedMap==='dust2'){
     if(!customMapWorldBounds)return false;
     if(x<customMapWorldBounds.min.x+r||x>customMapWorldBounds.max.x-r||z<customMapWorldBounds.min.z+r||z>customMapWorldBounds.max.z-r)return true;
-    return solids.some(s=>{
-      if(!(x+r>s.minX&&x-r<s.maxX&&z+r>s.minZ&&z-r<s.maxZ))return false;
-      if(Number.isFinite(feetY)&&Number.isFinite(s.minY)&&Number.isFinite(s.maxY)){
-        if(feetY+bodyHeight<=s.minY+.04||feetY>=s.maxY-.04)return false;
-      }
-      return true;
-    });
+    const playerFeet=Number.isFinite(feetY)?feetY:customMapGroundY(x,z)+.05;
+    return importedMapMeshBlocksPlayer(x,z,r,playerFeet,bodyHeight);
   }
   const mapScale=selectedMap==='sandstone'?.78:1;
   const boundX=selectedMap==='urban'?47.2:38.2*mapScale,boundZ=selectedMap==='urban'?47.2:37.2*mapScale;
