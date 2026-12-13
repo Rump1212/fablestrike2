@@ -90,7 +90,6 @@
       <button class="map-tile" data-select-map="urban"><span class="map-tile-art art-urban"></span><span class="map-tile-name">URBAN MAZE</span><small>ГОРОД · CLOSE QUARTERS</small><em>ДОСТУПНА</em></button>
       <button class="map-tile" data-select-map="sandstone"><span class="map-tile-art art-sand"></span><span class="map-tile-name">SANDSTONE YARD</span><small>ПУСТЫНЯ · CLASSIC</small><em>ДОСТУПНА</em></button>
       <button class="map-tile" data-select-map="custom"><span class="map-tile-art art-factory"></span><span class="map-tile-name">МОЯ КАРТА <i>NEW</i></span><small>GITHUB RELEASE · GLB</small><em>ЗАГРУЖАЕТСЯ ИЗ RELEASE</em></button>
-      <button class="map-tile" data-select-map="aimka1"><span class="map-tile-art art-urban"></span><span class="map-tile-name">AIMKA 1 <i>NEW</i></span><small>COMMUNITY MAP · GLB</small><em>ДОСТУПНА</em></button>
       <button class="map-tile" data-select-map="aimlab"><span class="map-tile-art art-urban"></span><span class="map-tile-name">AIM LAB <i>NEW</i></span><small>ТРЕНИРОВКА · TARGET RANGE</small><em>АРКАДНЫЕ МИШЕНИ</em></button>
     </main>
   </div>
@@ -278,8 +277,8 @@ function renderMode(){const one=selectedMode==='1v1';modeButtons.one.classList.t
 function chooseMode(mode){if(window.rebornGameLoaded)return;if(mode!=='1v1'&&mode!=='4v4')return;selectedMode=mode;localStorage.setItem('rebornMode',mode);renderMode();}
 modeButtons.one.addEventListener('click',()=>chooseMode('1v1'));
 modeButtons.four.addEventListener('click',()=>chooseMode('4v4'));
-let selectedMap=['urban','factory','custom','aimlab','aimka1'].includes(localStorage.getItem('rebornMap'))?localStorage.getItem('rebornMap'):'sandstone';
-function chooseMap(map){if(window.rebornGameLoaded)return;if(!['sandstone','urban','factory','custom','aimlab','aimka1'].includes(map))return;selectedMap=map;localStorage.setItem('rebornMap',selectedMap);renderMapTiles();}
+let selectedMap=['urban','factory','custom','aimlab'].includes(localStorage.getItem('rebornMap'))?localStorage.getItem('rebornMap'):'sandstone';
+function chooseMap(map){if(window.rebornGameLoaded)return;if(!['sandstone','urban','factory','custom','aimlab'].includes(map))return;selectedMap=map;localStorage.setItem('rebornMap',selectedMap);renderMapTiles();}
 renderTeam();
 renderMode();
 const play=document.querySelector('#start');
@@ -300,7 +299,7 @@ function closeMapSelection(){mapSelection.classList.remove('visible');mapSelecti
 const mapSelection=document.querySelector('#mapSelectionScreen');
 function renderMapTiles(){
   document.querySelectorAll('[data-select-map]').forEach(tile=>tile.classList.toggle('selected',tile.dataset.selectMap===selectedMap));
-  document.querySelector('#mapSelectChosen').textContent='ВЫБРАНО: '+({factory:'IRONWORKS',urban:'URBAN MAZE',sandstone:'SANDSTONE YARD',custom:'МОЯ КАРТА',aimka1:'AIMKA 1',aimlab:'AIM LAB · БЕЗ РЕЙТИНГА'}[selectedMap]);const aim=selectedMap==='aimlab';document.querySelector('.map-select-sidebar-bottom').classList.toggle('aimlab-mode',aim);document.querySelector('.map-select-kind').innerHTML=aim?'AIM LAB':'ВЫБОР РЕЖИМА';document.querySelector('.map-select-toolbar>div>span').textContent=aim?'Стрельба по движущимся мишеням':'Выбери арену';
+  document.querySelector('#mapSelectChosen').textContent='ВЫБРАНО: '+({factory:'IRONWORKS',urban:'URBAN MAZE',sandstone:'SANDSTONE YARD',custom:'МОЯ КАРТА',aimlab:'AIM LAB · БЕЗ РЕЙТИНГА'}[selectedMap]);const aim=selectedMap==='aimlab';document.querySelector('.map-select-sidebar-bottom').classList.toggle('aimlab-mode',aim);document.querySelector('.map-select-kind').innerHTML=aim?'AIM LAB':'ВЫБОР РЕЖИМА';document.querySelector('.map-select-toolbar>div>span').textContent=aim?'Стрельба по движущимся мишеням':'Выбери арену';
 }
 document.querySelectorAll('[data-select-map]').forEach(tile=>tile.addEventListener('click',()=>{chooseMap(tile.dataset.selectMap);renderMapTiles();}));
 document.querySelector('#mapSelectBack').addEventListener('click',closeMapSelection);
@@ -316,7 +315,6 @@ async function beginMapLoading(){
     urban:{name:'URBAN MAZE',type:'URBAN COMBAT',scenario:'ГОРОДСКАЯ ОПЕРАЦИЯ',title:'УЛИЦЫ И ПЕРЕУЛКИ',description:'Плотная городская застройка с короткими линиями обзора. Проверяй углы и не оставляй открытыми боковые проходы.',tip:'ⓘ В узких переулках важны командная поддержка и контроль углов.',overview:'URBAN TACTICAL MAP'},
     sandstone:{name:'SANDSTONE YARD',type:'DESERT',scenario:'ПУСТЫННАЯ АРЕНА',title:'КАМЕННЫЕ ДВОРЫ',description:'Открытые пространства чередуются с каменными укрытиями. Выбирай безопасный маршрут и не задерживайся на открытых участках.',tip:'ⓘ Каменные укрытия помогают пересекать открытые зоны.',overview:'DESERT OUTPOST'},
     custom:{name:'МОЯ КАРТА',type:'CUSTOM GLB',scenario:'ПОЛЬЗОВАТЕЛЬСКАЯ АРЕНА',title:'ЗАГРУЗКА ТВОЕЙ КАРТЫ',description:'Подготавливаем пользовательскую 3D-карту и связанные текстуры. Время загрузки зависит от размера GLB-файла.',tip:'ⓘ Если карта не загрузится, проверь доступность файла и его текстур.',overview:'CUSTOM MAP DATA'},
-    aimka1:{name:'AIMKA 1',type:'COMMUNITY GLB',scenario:'НОВАЯ АРЕНА',title:'ЗАГРУЗКА AIMKA 1',description:'Загружаем отдельную 3D-карту Aimka 1 из репозитория и подготавливаем геометрию и текстуры.',tip:'ⓘ Карта добавлена отдельно и не заменяет «МОЯ КАРТА».',overview:'AIMKA 1 MAP'},
     aimlab:{name:'AIM LAB',type:'TARGET RANGE',scenario:'ТРЕНИРОВОЧНАЯ СЕССИЯ',title:'ПОЛИГОН ДЛЯ МЕТКОСТИ',description:'Отдельная тренировочная арена с движущимися светящимися мишенями. Выбирай модуль и проверяй точность попаданий.',tip:'ⓘ Тренировка не влияет на соревновательный рейтинг и статистику матчей.',overview:'AIM TRAINING RANGE'}
   };
   const profile=loadingProfiles[selectedMap]||loadingProfiles.sandstone;
@@ -333,10 +331,10 @@ async function beginMapLoading(){
   await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
   try{
     loadingText.textContent='Создаём карту и расставляем ботов…';
-    await import('./src/main.js?v=202612130130');
+    await import('./src/main.js?v=202612130805');
     if(typeof window.rebornStartMatch!=='function')throw new Error('Функция запуска матча не загрузилась');
     gameLoaded=true;window.rebornGameLoaded=true;
-    loadingText.textContent=(selectedMap==='custom'||selectedMap==='aimka1')?'Загружаем GLB-карту и текстуры…':'Запускаем матч…';
+    loadingText.textContent=selectedMap==='custom'?'Загружаем GLB-карту и текстуры…':'Запускаем матч…';
     // Do not hide the loading screen until the selected map is ready.
     await window.rebornStartMatch();
     loading.classList.remove('visible');loading.setAttribute('aria-hidden','true');
