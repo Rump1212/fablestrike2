@@ -1812,6 +1812,25 @@ function purchaseItem(item){
   $('#buyMessage').textContent='КУПЛЕНО: '+item.name;
   hudUpdate();renderBuyMenu();
 }
+// Buy menu controls: category tabs and the purchase confirmation button.
+document.querySelectorAll('.buy-tabs [data-tab]').forEach(tab=>{
+  tab.addEventListener('click',()=>{
+    const nextTab=tab.dataset.tab;
+    if(!Object.prototype.hasOwnProperty.call(buyItems,nextTab))return;
+    buyTab=nextTab;
+    document.querySelectorAll('.buy-tabs [data-tab]').forEach(button=>{
+      const active=button===tab;
+      button.classList.toggle('active',active);
+      button.setAttribute('aria-pressed',String(active));
+    });
+    $('#buyMessage').textContent='Выбери предмет, чтобы посмотреть его характеристики.';
+    renderBuyMenu();
+  });
+});
+$('#buyPurchase').addEventListener('click',()=>{
+  if(!selectedBuyItem)return;
+  purchaseItem(selectedBuyItem);
+});
 function openBuyMenu(){
   if(!matchActive||matchEnded||buySeconds<=0||!playerAlive||buyMenuOpen)return;
   buyMenuOpen=true;buyMenu.classList.add('open');buyMenu.setAttribute('aria-hidden','false');
