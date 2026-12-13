@@ -962,7 +962,7 @@ function handsModelInfo(id){
   box.getSize(size);box.getCenter(center);
   let meshes=0,vertices=0;
   model.traverse(o=>{if(o.isMesh){meshes++;vertices+=o.geometry?.attributes?.position?.count||0;}});
-  return 'Файл: '+importedWeaponFiles[id]+'\\nОбъект: '+model.name+'\\nМешей: '+meshes+' · вершин: '+vertices+'\\nРазмер после масштаба: X '+size.x.toFixed(3)+' · Y '+size.y.toFixed(3)+' · Z '+size.z.toFixed(3)+'\\nЦентр модели: X '+center.x.toFixed(3)+' · Y '+center.y.toFixed(3)+' · Z '+center.z.toFixed(3)+'\\nЛокальные координаты ниже относятся к камере.';
+  return 'Файл: '+importedWeaponFiles[id]+String.fromCharCode(10)+'Объект: '+model.name+String.fromCharCode(10)+'Мешей: '+meshes+' · вершин: '+vertices+String.fromCharCode(10)+'Размер после масштаба: X '+size.x.toFixed(3)+' · Y '+size.y.toFixed(3)+' · Z '+size.z.toFixed(3)+String.fromCharCode(10)+'Центр модели: X '+center.x.toFixed(3)+' · Y '+center.y.toFixed(3)+' · Z '+center.z.toFixed(3)+String.fromCharCode(10)+'Локальные координаты ниже относятся к камере.';
 }
 function handsEditorRefresh(){
   if(!handsEditorPanel)return;
