@@ -1252,12 +1252,20 @@ function reload(){
     const count=Math.min(def.mag-ammo,reserve);ammo+=count;reserve-=count;saveActiveWeaponAmmo();reloading=false;hudUpdate();
   },def.reload);
 }
-function collides(x,z,r=.38){
-  // Imported maps use their measured world bounds, not the fixed bounds of built-in arenas.
+function collides(x,z,r=.38,feetY=null,bodyHeight=1.8){
+  // Imported maps use measured bounds and only block the player when the obstacle
+  // overlaps the player's vertical body. This prevents ceilings/upper props from
+  // becoming invisible walls at floor level.
   if(selectedMap==='custom'||selectedMap==='dust2'){
     if(!customMapWorldBounds)return false;
     if(x<customMapWorldBounds.min.x+r||x>customMapWorldBounds.max.x-r||z<customMapWorldBounds.min.z+r||z>customMapWorldBounds.max.z-r)return true;
-    return solids.some(s=>x+r>s.minX&&x-r<s.maxX&&z+r>s.minZ&&z-r<s.maxZ);
+    return solids.some(s=>{
+      if(!(x+r>s.minX&&x-r<s.maxX&&z+r>s.minZ&&z-r<s.maxZ))return false;
+      if(Number.isFinite(feetY)&&Number.isFinite(s.minY)&&Number.isFinite(s.maxY)){
+        if(feetY+bodyHeight<=s.minY+.04||feetY>=s.maxY-.04)return false;
+      }
+      return true;
+    });
   }
   const mapScale=selectedMap==='sandstone'?.78:1;
   const boundX=selectedMap==='urban'?47.2:38.2*mapScale,boundZ=selectedMap==='urban'?47.2:37.2*mapScale;
@@ -1710,8 +1718,10 @@ function animate(now){
       }else{
         if(forward)controls.moveForward(forward/len*speed);
         if(side)controls.moveRight(side/len*speed);
-        if(collides(camera.position.x,oldZ))camera.position.x=oldX;
-        if(collides(camera.position.x,camera.position.z))camera.position.z=oldZ;
+        const playerFeetY=camera.position.y-(move.crouch?1.12:1.7);
+        const playerBodyHeight=move.crouch?1.15:1.8;
+        if(collides(camera.position.x,oldZ,.38,playerFeetY,playerBodyHeight))camera.position.x=oldX;
+        if(collides(camera.position.x,camera.position.z,.38,playerFeetY,playerBodyHeight))camera.position.z=oldZ;
         velocityY-=16*dt;camera.position.y+=velocityY*dt;
         const floorEye=((selectedMap==='custom'||selectedMap==='dust2')||selectedMap==='dust2'?customMapGroundY(camera.position.x,camera.position.z,camera.position.y-(move.crouch?1.12:1.7)):0)+(move.crouch?1.12:1.7);
         if(camera.position.y<floorEye){camera.position.y=floorEye;velocityY=0;grounded=true;}
