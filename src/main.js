@@ -109,12 +109,14 @@ const remoteHeadMat=new THREE.MeshStandardMaterial({color:0xc9a17c,roughness:.9}
 function getRemotePlayer(id){
   let remote=remotePlayers.get(id);if(remote)return remote;
   const root=new THREE.Group();
-  const body=new THREE.Mesh(new THREE.CylinderGeometry(.28,.34,.92,8),remoteBodyMat);
-  body.position.y=.88;body.userData.playerId=id;root.add(body);
+  const body=new THREE.Mesh(new THREE.CylinderGeometry(.28,.34,.62,8),remoteBodyMat);
+  body.position.y=1.02;body.userData.playerId=id;body.userData.hitZone='body';root.add(body);
+  const stomach=new THREE.Mesh(new THREE.CylinderGeometry(.27,.29,.30,8),remoteBodyMat);
+  stomach.position.y=.56;stomach.userData.playerId=id;stomach.userData.hitZone='stomach';root.add(stomach);
   const head=new THREE.Mesh(new THREE.SphereGeometry(.22,8,7),remoteHeadMat);
-  head.position.y=1.52;head.userData.playerId=id;root.add(head);
+  head.position.y=1.52;head.userData.playerId=id;head.userData.hitZone='head';root.add(head);
   const legs=new THREE.Mesh(new THREE.BoxGeometry(.48,.48,.28),new THREE.MeshStandardMaterial({color:0x303a43}));
-  legs.position.y=.22;legs.userData.playerId=id;root.add(legs);
+  legs.position.y=.22;legs.userData.playerId=id;legs.userData.hitZone='legs';root.add(legs);
   const flash=new THREE.Mesh(new THREE.SphereGeometry(.12,6,5),new THREE.MeshBasicMaterial({color:0xffc15a}));
   flash.position.set(0,1.15,-.62);flash.visible=false;root.add(flash);
   const weaponModel=new THREE.Group();weaponModel.position.set(.34,1.08,-.34);weaponModel.rotation.y=-.12;root.add(weaponModel);
@@ -560,8 +562,8 @@ const weaponDefs = {
   1: { name:'AK-47', mag:30, reserve:90, delay:105, damage:36, reload:1650, spread:.0035 },
   2: { name:'USP-S', mag:12, reserve:36, delay:230, damage:35, reload:1250, spread:.002 },
   3: { name:'KNIFE', mag:0, reserve:0, delay:430, damage:50, reload:0, spread:0 },
-  4: { name:'GLOCK-18', mag:20, reserve:120, delay:145, damage:30, reload:1350, spread:.004 },
-  5: { name:'DESERT EAGLE', mag:7, reserve:35, delay:360, damage:53, reload:1750, spread:.006 },
+  4: { name:'GLOCK-18', mag:20, reserve:120, delay:145, damage:27, reload:1350, spread:.004 },
+  5: { name:'DESERT EAGLE', mag:7, reserve:35, delay:360, damage:60, reload:1750, spread:.006 },
   6: { name:'UMP-45', mag:25, reserve:100, delay:125, damage:35, reload:1550, spread:.0045 },
   7: { name:'M4A1-S', mag:25, reserve:75, delay:100, damage:33, reload:1550, spread:.003 },
   8: { name:'AWP', mag:5, reserve:30, delay:1050, damage:115, reload:2200, spread:.001 },
@@ -618,6 +620,15 @@ gun.position.set(.1,-.12,0);
 // Пустая группа для старых анимаций рук; новые GLB уже содержат собственные руки.
 const arms = new THREE.Group();
 camera.add(arms);
+// Fallback arms for weapons without their own first-person GLB (e.g. Glock).
+const fallbackSleeveMat=material(0x26343b,.92);
+const fallbackGloveMat=material(0x303638,.95);
+for(const side of [-1,1]){
+  const sleeve=new THREE.Mesh(new THREE.BoxGeometry(.19,.19,.52),fallbackSleeveMat);
+  sleeve.position.set(side*.27,-.30,-.46);sleeve.rotation.x=-.22;arms.add(sleeve);
+  const glove=new THREE.Mesh(new THREE.BoxGeometry(.16,.12,.20),fallbackGloveMat);
+  glove.position.set(side*.22,-.22,-.70);arms.add(glove);
+}
 // Процедурный нож используется, если импортированная модель M9 не загрузилась.
 const knife = new THREE.Group();
 const knifeBlade = new THREE.Mesh(
@@ -1013,8 +1024,9 @@ globalThis.makeBot = function makeBot(index, x, z) {
   const root = new THREE.Group();
   const uniform = material(botColors[index % botColors.length]);
   const skin = material(0xc59d79), boots = material(0x292d30), vest = material(0x343b3c);
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(.68,.82,.34),uniform); torso.position.y=1.28; torso.userData.hitZone='body'; root.add(torso);
-  const chest = new THREE.Mesh(new THREE.BoxGeometry(.72,.42,.37),vest); chest.position.set(0,1.42,.015); chest.userData.hitZone='body'; root.add(chest);
+  const torso = new THREE.Mesh(new THREE.BoxGeometry(.68,.58,.34),uniform); torso.position.y=1.38; torso.userData.hitZone='body'; root.add(torso);
+  const stomach = new THREE.Mesh(new THREE.BoxGeometry(.62,.28,.33),uniform); stomach.position.set(0,.95,0); stomach.userData.hitZone='stomach'; root.add(stomach);
+  const chest = new THREE.Mesh(new THREE.BoxGeometry(.72,.42,.37),vest); chest.position.set(0,1.48,.015); chest.userData.hitZone='body'; root.add(chest);
   const slungGun=new THREE.Group();
   const botWeaponTypes=[
     {name:'AK-STYLE',length:.82,height:.14,barrel:.48,stock:.30,color:0x765033},
@@ -1041,7 +1053,7 @@ globalThis.makeBot = function makeBot(index, x, z) {
     arm.position.set(side*.46,1.28,-.02); root.add(arm);arms.push(arm);
   }
   root.position.set(x,0,z); scene.add(root);
-  const bot = { root, slungGun, sling, alive:true, hp:100, nextShot:0, nextRespawn:0, nextThink:0, phase:Math.random()*6, legs, feet, arms, torso, chest, head, visualHitParts:[torso,chest,head,...legs,...feet,...arms], index, weaponName:botWeapon.name, team:index<3?'blue':'red', path:[],pathTarget:null,pathCursor:0,pathAt:0,lastX:x,lastZ:z,stuckTime:0 };
+  const bot = { root, slungGun, sling, alive:true, hp:100, armor:100, nextShot:0, nextRespawn:0, nextThink:0, phase:Math.random()*6, legs, feet, arms, torso, stomach, chest, head, visualHitParts:[torso,stomach,chest,head,...legs,...feet,...arms], index, weaponName:botWeapon.name, team:index<3?'blue':'red', path:[],pathTarget:null,pathCursor:0,pathAt:0,lastX:x,lastZ:z,stuckTime:0 };
   bots.push(bot); return bot;
 }
 // Bot factory is attached directly to globalThis above.
@@ -1328,9 +1340,10 @@ function respawnPlayer(){
 function damagePlayer(amount,killerId=null){
   if(!playerAlive||performance.now()<playerInvulnerableUntil||!matchActive)return;
   playSound('player_hit',.65);
-  const absorbed=Math.min(armor,amount*.65);
-  armor=Math.round(Math.max(0,armor-absorbed));
-  health=Math.round(Math.max(0,health-(amount-absorbed)));hudUpdate();
+  const armorCost=Math.ceil(amount*.5);
+  const absorbed=armor>0?Math.min(armor,armorCost):0;
+  armor=Math.max(0,armor-absorbed);
+  health=Math.max(0,Math.round(health-(amount-absorbed)));hudUpdate();
   if(health===0){
     deaths++;playerAlive=false;spectatorMode=true;
     playSound('player_death',.55);
@@ -1407,8 +1420,8 @@ function shoot(){
     const hit=hits[0];
     const remoteTarget=hit.object.userData.playerId;
     if(remoteTarget&&remoteTarget!==window.fableOnlinePlayerId){
-      const zone=hit.object===remotePlayers.get(remoteTarget)?.root.children[1]?'head':'body';
-      const damage=Math.max(1,Math.round(weaponDefs[weapon].damage*(zone==='head'?2:1)));
+      const zone=hit.object.userData.hitZone||'body';
+      const damage=Math.max(1,Math.round(weaponDefs[weapon].damage*({head:4,stomach:1.25,body:1,legs:.75}[zone]||1)));
       window.fableOnlineSend?.({type:'action',action:'hit',targetId:remoteTarget,damage,weapon,zone});
       notify('ПОПАДАНИЕ ПО ИГРОКУ');
     }
@@ -1418,9 +1431,12 @@ function shoot(){
       else {
         const zone=hit.object.userData.hitZone||'body';
         if(zone==='head')playSound('headshot',.32);
-        const zoneMultiplier=zone==='head'?3:zone==='legs'?.75:1;
-        // Все виды оружия используют одинаковый базовый урон; зона попадания даёт общий множитель.
-        const dealt=Math.max(1,Math.round(weaponDefs[weapon].damage*zoneMultiplier));
+        const zoneMultiplier=({head:4,stomach:1.25,body:1,legs:.75}[zone]||1);
+        // Множители попаданий по зонам по таблице CS:GO.
+        const rawDamage=Math.max(1,Math.round(weaponDefs[weapon].damage*zoneMultiplier));
+        const armorAbsorb=bot.armor>0?Math.min(bot.armor,Math.ceil(rawDamage*.5)):0;
+        bot.armor=Math.max(0,bot.armor-armorAbsorb);
+        const dealt=rawDamage-armorAbsorb;
         bot.hp=Math.max(0,bot.hp-dealt);
         if(bot.hp<=0)killBot(bot);
       }
