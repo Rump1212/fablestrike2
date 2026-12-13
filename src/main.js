@@ -437,7 +437,7 @@ let customMapFloorMeshes=[];
 let customMapMainFloor=null;
 let customMapWorldBounds=null;
 const customMapGroundRay=new THREE.Raycaster();
-function customMapGroundY(x,z){
+function customMapGroundY(x,z,referenceY=Infinity){
   if((selectedMap!=='custom'&&selectedMap!=='dust2')||!customMapFloorMeshes.length)return 0;
   customMapGroundRay.set(new THREE.Vector3(x,100000,z),new THREE.Vector3(0,-1,0));
   customMapGroundRay.far=200000;
@@ -445,12 +445,13 @@ function customMapGroundY(x,z){
   let floorY=null;
   for(const hit of hits){
     if(!hit.face)continue;
+    if(Number.isFinite(referenceY)&&hit.point.y>referenceY+.15)continue;
     const normal=hit.face.normal.clone().applyMatrix3(new THREE.Matrix3().getNormalMatrix(hit.object.matrixWorld)).normalize();
     if(Math.abs(normal.y)>.55&&(floorY===null||hit.point.y>floorY))floorY=hit.point.y;
   }
   if(floorY!==null)return floorY;
   // Fallback for imported maps whose floor normals face downward or are not raycastable.
-  if(customMapMainFloor){
+  if(customMapMainFloor&&!Number.isFinite(referenceY)){
     const box=new THREE.Box3().setFromObject(customMapMainFloor.object);
     if(x>=box.min.x&&x<=box.max.x&&z>=box.min.z&&z<=box.max.z)return box.max.y;
   }
@@ -502,7 +503,7 @@ async function loadCustomMap(){
           if(object===customMapMainFloor?.object||dim.y<1.15||dim.x>size.x*.78||dim.z>size.z*.78)return;
           // Ignore broad, thin horizontal surfaces (floors, ramps, platforms).
           if(dim.y<2.2&&dim.x*dim.z>16)return;
-          solids.push({minX:box.min.x,maxX:box.max.x,minZ:box.min.z,maxZ:box.max.z,mesh:object});
+          solids.push({minX:box.min.x,maxX:box.max.x,minY:box.min.y,maxY:box.max.y,minZ:box.min.z,maxZ:box.max.z,mesh:object});
         });
         ctSpawnPoints=dust2SpawnDefaults.ct.map(p=>[...p]);
         tSpawnPoints=dust2SpawnDefaults.t.map(p=>[...p]);
@@ -1255,7 +1256,8 @@ function collides(x,z,r=.38){
   // Imported maps use their measured world bounds, not the fixed bounds of built-in arenas.
   if(selectedMap==='custom'||selectedMap==='dust2'){
     if(!customMapWorldBounds)return false;
-    return x<customMapWorldBounds.min.x+r||x>customMapWorldBounds.max.x-r||z<customMapWorldBounds.min.z+r||z>customMapWorldBounds.max.z-r;
+    if(x<customMapWorldBounds.min.x+r||x>customMapWorldBounds.max.x-r||z<customMapWorldBounds.min.z+r||z>customMapWorldBounds.max.z-r)return true;
+    return solids.some(s=>x+r>s.minX&&x-r<s.maxX&&z+r>s.minZ&&z-r<s.maxZ);
   }
   const mapScale=selectedMap==='sandstone'?.78:1;
   const boundX=selectedMap==='urban'?47.2:38.2*mapScale,boundZ=selectedMap==='urban'?47.2:37.2*mapScale;
@@ -1711,7 +1713,7 @@ function animate(now){
         if(collides(camera.position.x,oldZ))camera.position.x=oldX;
         if(collides(camera.position.x,camera.position.z))camera.position.z=oldZ;
         velocityY-=16*dt;camera.position.y+=velocityY*dt;
-        const floorEye=((selectedMap==='custom'||selectedMap==='dust2')||selectedMap==='dust2'?customMapGroundY(camera.position.x,camera.position.z):0)+(move.crouch?1.12:1.7);
+        const floorEye=((selectedMap==='custom'||selectedMap==='dust2')||selectedMap==='dust2'?customMapGroundY(camera.position.x,camera.position.z,camera.position.y-(move.crouch?1.12:1.7)):0)+(move.crouch?1.12:1.7);
         if(camera.position.y<floorEye){camera.position.y=floorEye;velocityY=0;grounded=true;}
         if(grounded)camera.position.y+=(floorEye-camera.position.y)*Math.min(1,dt*16);
       }
