@@ -1384,11 +1384,22 @@ function importedMapMeshBlocksPlayer(x,z,r,feetY,bodyHeight){
 }
 function collides(x,z,r=.38,feetY=null,bodyHeight=1.8){
   // Imported maps retain their outer boundary; object collisions use actual GLB geometry.
-  if(selectedMap==='custom'||selectedMap==='dust2'){
+  if(selectedMap==='dust2'){
     if(!customMapWorldBounds)return false;
     if(x<customMapWorldBounds.min.x+r||x>customMapWorldBounds.max.x-r||z<customMapWorldBounds.min.z+r||z>customMapWorldBounds.max.z-r)return true;
     const playerFeet=Number.isFinite(feetY)?feetY:customMapGroundY(x,z)+.05;
     return importedMapMeshBlocksPlayer(x,z,r,playerFeet,bodyHeight);
+  }
+  if(selectedMap==='custom'){
+    if(!customMapWorldBounds)return false;
+    if(x<customMapWorldBounds.min.x+r||x>customMapWorldBounds.max.x-r||z<customMapWorldBounds.min.z+r||z>customMapWorldBounds.max.z-r)return true;
+    return solids.some(s=>{
+      if(!(x+r>s.minX&&x-r<s.maxX&&z+r>s.minZ&&z-r<s.maxZ))return false;
+      if(Number.isFinite(feetY)&&Number.isFinite(s.minY)&&Number.isFinite(s.maxY)){
+        if(feetY+bodyHeight<=s.minY+.04||feetY>=s.maxY-.04)return false;
+      }
+      return true;
+    });
   }
   const mapScale=selectedMap==='sandstone'?.78:1;
   const boundX=selectedMap==='urban'?47.2:38.2*mapScale,boundZ=selectedMap==='urban'?47.2:37.2*mapScale;
