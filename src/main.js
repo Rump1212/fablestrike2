@@ -613,6 +613,8 @@ function resetRoundAmmo(newMatch=false){
   else{weapon=2;ammo=ammoPools[2].ammo;reserve=ammoPools[2].reserve;}
 }
 const gun = new THREE.Group();
+camera.add(gun);
+gun.position.set(.1,-.12,0);
 // Пустая группа для старых анимаций рук; новые GLB уже содержат собственные руки.
 const arms = new THREE.Group();
 camera.add(arms);
@@ -1358,7 +1360,7 @@ function shoot(){
   if(shotSound)playSound(shotSound,.72);
   ammo--;saveActiveWeaponAmmo();hudUpdate();
   const airbornePenalty=grounded?0:0.03;
-  const spread=def.spread+shotBloom+airbornePenalty;
+  const spread=def.spread+airbornePenalty;
   // Randomized shot dispersion grows during sustained fire and settles after a pause.
   raycaster.setFromCamera(new THREE.Vector2((Math.random()-.5)*spread,(Math.random()-.5)*spread),camera);
   raycaster.far=140;
