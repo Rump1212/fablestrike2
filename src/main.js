@@ -1323,7 +1323,7 @@ function addMoney(amount){money=Math.max(0,Math.min(MAX_MONEY,money+Math.round(a
 function getKillReward(){const name=weaponDefs[weapon]?.name||'';if(weapon===3||/knife|нож/i.test(name))return 1500;if(/AWP/i.test(name))return 100;if(/UMP|MP7|P90|SMG/i.test(name))return 600;return 300;}
 function awardKillReward(victimTeam){const base=getKillReward();const ctBonus=playerTeam==='blue'&&victimTeam==='red'?50:0;addMoney(base+ctBonus);hudUpdate();notify('УБИЙСТВО · +$'+(base+ctBonus));}
 let velocityY=0, grounded=true, lastShot=0, playerInvulnerableUntil=0;
-let recoilPitch=0,recoilYaw=0,recoilVisualKick=0,shotsInBurst=0,lastRecoilShot=0,recoilRecoveryRate=1.8;
+let recoilPitch=0,recoilYaw=0,shotsInBurst=0,lastRecoilShot=0,recoilRecoveryRate=1.8;
 let noclipEnabled=false;
 let playerMoveBlend=0,playerWalkPhase=0,playerStrafeLean=0;
 let playerAlive=true, spectatorMode=false, spectatorBot=null;
@@ -1626,7 +1626,6 @@ function shoot(){
     recoilPitch+=vertical;
     recoilYaw+=horizontal;
     recoilRecoveryRate=profile.recovery;
-    recoilVisualKick=Math.min(.55,recoilVisualKick+vertical*4.2);
     camera.rotation.x=clamp(camera.rotation.x+vertical,-1.25,1.25);
     camera.rotation.y+=horizontal;
   }
@@ -1683,7 +1682,7 @@ function shoot(){
       }
     }
   }
-  // Recoil moves the weapon model only; camera orientation remains controlled by mouse input.
+  // Recoil is camera-only; the weapon and hands stay fixed.
 }
 async function startMatch(){
   if((selectedMap==='custom'||selectedMap==='dust2')){
@@ -1963,9 +1962,6 @@ function animate(now){
     camera.rotation.y-=recoverYaw;
     recoilYaw-=recoverYaw;
   }else recoilYaw=0;
-  recoilVisualKick=Math.max(0,recoilVisualKick-dt*1.65);
-  importedWeaponRoot.position.set(0,-recoilVisualKick*.72,recoilVisualKick*1.25);
-  importedWeaponRoot.rotation.x=-recoilVisualKick*.9;
   if(pauseMenuOpen){renderer.render(scene,camera);return;}
   updateOnlinePlayers(dt,now);
   onlineStateClock+=dt;
