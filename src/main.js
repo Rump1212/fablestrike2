@@ -616,6 +616,22 @@ const gun = new THREE.Group();
 // Пустая группа для старых анимаций рук; новые GLB уже содержат собственные руки.
 const arms = new THREE.Group();
 camera.add(arms);
+// Процедурный нож используется, если импортированная модель M9 не загрузилась.
+const knife = new THREE.Group();
+const knifeBlade = new THREE.Mesh(
+  new THREE.BoxGeometry(.075,.035,.48),
+  new THREE.MeshStandardMaterial({color:0xb8c3c9,metalness:.82,roughness:.27})
+);
+knifeBlade.position.set(.34,-.22,-.72);
+knife.add(knifeBlade);
+const knifeHandle = new THREE.Mesh(
+  new THREE.BoxGeometry(.085,.075,.22),
+  new THREE.MeshStandardMaterial({color:0x252a2e,roughness:.78})
+);
+knifeHandle.position.set(.34,-.22,-.37);
+knife.add(knifeHandle);
+knife.visible=false;
+camera.add(knife);
 const gunBody=material(0x24292d,.42),gunEdge=material(0x424a4f,.48),gunMetal=material(0x778087,.38);
 const gripMat=material(0x171b1e),woodMat=material(0x80552f),woodHi=material(0xa07143);
 function gunBox(parent,x,y,z,w,h,d,m,rz=0){
