@@ -1254,6 +1254,8 @@ function collides(x,z,r=.38){
   const boundX=selectedMap==='urban'?47.2:38.2*mapScale,boundZ=selectedMap==='urban'?47.2:37.2*mapScale;
   const minX=-boundX,maxX=boundX,minZ=-boundZ,maxZ=boundZ;
   if(x<minX+r||x>maxX-r||z<minZ+r||z>maxZ-r)return true;
+  // Imported GLB collision boxes can cover entire rooms or merged geometry; keep custom maps walkable while their collision data is normalized.
+  if(selectedMap==='custom'||selectedMap==='dust2')return false;
   return solids.some(s=>x+r>s.minX&&x-r<s.maxX&&z+r>s.minZ&&z-r<s.maxZ);
 }
 function findBotPath(sx,sz,tx,tz){
