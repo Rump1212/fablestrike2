@@ -940,7 +940,6 @@ for(const [idText,file] of Object.entries(importedWeaponFiles)){
       importedWeaponModels.set(id,model);
       applyHandsTransform(id);
       syncWeaponModels();
-      if(handsEditorActive&&handsEditorSelected===id)handsEditorRefresh();
     },
     undefined,
     error=>console.error('Не удалось загрузить модель оружия '+file,error)
@@ -981,119 +980,6 @@ function applyHandsTransform(id){
 }
 function saveHandsTransforms(){
   try{localStorage.setItem(HANDS_TRANSFORM_KEY,JSON.stringify(handsTransforms));}catch(error){console.warn('Не удалось сохранить настройки рук',error);}
-}
-let handsEditorPanel=null,handsEditorActive=false,handsEditorPreviousWeapon=null,handsEditorSelected=weapon;
-function handsModelInfo(id){
-  const model=importedWeaponModels.get(Number(id));
-  if(!model)return 'Модель ещё загружается…';
-  model.updateMatrixWorld(true);
-  const box=new THREE.Box3().setFromObject(model),size=new THREE.Vector3(),center=new THREE.Vector3();
-  box.getSize(size);box.getCenter(center);
-  let meshes=0,vertices=0;
-  model.traverse(o=>{if(o.isMesh){meshes++;vertices+=o.geometry?.attributes?.position?.count||0;}});
-  return 'Файл: '+importedWeaponFiles[id]+String.fromCharCode(10)+'Объект: '+model.name+String.fromCharCode(10)+'Мешей: '+meshes+' · вершин: '+vertices+String.fromCharCode(10)+'Размер после масштаба: X '+size.x.toFixed(3)+' · Y '+size.y.toFixed(3)+' · Z '+size.z.toFixed(3)+String.fromCharCode(10)+'Центр модели: X '+center.x.toFixed(3)+' · Y '+center.y.toFixed(3)+' · Z '+center.z.toFixed(3)+String.fromCharCode(10)+'Локальные координаты ниже относятся к камере.';
-}
-function handsEditorRefresh(){
-  if(!handsEditorPanel)return;
-  const id=String(handsEditorSelected),t=handsTransforms[id],model=importedWeaponModels.get(Number(id));
-  handsEditorPanel.querySelector('[data-model-info]').textContent=handsModelInfo(id);
-  for(const key of ['x','y','z','rx','ry','rz','scale']){
-    const el=handsEditorPanel.querySelector('[data-transform="'+key+'"]');
-    if(el&&document.activeElement!==el)el.value=Number(t[key]).toFixed(3);
-  }
-  handsEditorPanel.querySelector('[data-load-state]').textContent=model?'ЗАГРУЖЕНА':'ЗАГРУЗКА / ОШИБКА — ПРОВЕРЬ КОНСОЛЬ';
-  handsEditorPanel.querySelector('[data-export]').value=JSON.stringify({weaponId:Number(id),file:importedWeaponFiles[id],transform:{...t},modelInfo:handsModelInfo(id)},null,2);
-}
-function handsEditorSelect(id){
-  handsEditorSelected=Number(id);
-  weapon=handsEditorSelected;
-  for(const [key,model] of importedWeaponModels)model.visible=key===handsEditorSelected;
-  importedWeaponRoot.visible=true;
-  arms.visible=false;gun.visible=false;knife.visible=false;
-  applyHandsTransform(handsEditorSelected);
-  handsEditorRefresh();
-}
-function handsEditorClose(){
-  if(!handsEditorActive)return;
-  handsEditorActive=false;
-  handsEditorPanel?.remove();handsEditorPanel=null;
-  if(handsEditorPreviousWeapon!==null)weapon=handsEditorPreviousWeapon;
-  syncWeaponModels();
-  if(matchActive&&!matchEnded&&!controls.isLocked)controls.lock();
-}
-function toggleHandsEditor(){
-  if(handsEditorActive){handsEditorClose();return;}
-  handsEditorActive=true;handsEditorPreviousWeapon=weapon;handsEditorSelected=weapon;
-  controls.unlock();
-  handsEditorPanel=document.createElement('section');
-  handsEditorPanel.id='handsEditorPanel';
-  handsEditorPanel.innerHTML=`
-    <style>
-      #handsEditorPanel{position:fixed;inset:0;z-index:260;background:#071019b8;color:#eaf1f5;font:12px Arial,sans-serif;pointer-events:none}
-      #handsEditorPanel .he-side{pointer-events:auto;position:absolute;inset:0 auto 0 0;width:min(390px,94vw);box-sizing:border-box;overflow:auto;padding:18px;background:linear-gradient(145deg,#101923f7,#172632f5);border-right:1px solid #d5b16b;box-shadow:12px 0 40px #0008}
-      #handsEditorPanel h2{margin:0;color:#e7bd72;font-size:19px}#handsEditorPanel p{color:#aebdc6;line-height:1.45}
-      #handsEditorPanel label{display:grid;grid-template-columns:1fr 112px;align-items:center;gap:8px;margin:8px 0;color:#cbd6dc}
-      #handsEditorPanel input,#handsEditorPanel select,#handsEditorPanel textarea{box-sizing:border-box;width:100%;padding:8px;background:#0b151d;color:#eef4f7;border:1px solid #465d6c;border-radius:4px}
-      #handsEditorPanel .he-grid{display:grid;grid-template-columns:1fr 1fr;gap:5px}
-      #handsEditorPanel button{padding:10px 9px;border:1px solid #536a78;background:#263b49;color:#f0f4f6;border-radius:4px;font-weight:800;cursor:pointer}
-      #handsEditorPanel button.primary{background:#d7b36d;color:#17232b;border-color:#d7b36d}
-      #handsEditorPanel .he-actions{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin:12px 0}
-      #handsEditorPanel pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#0a131b;border:1px solid #304451;padding:9px;color:#b9c9d2;line-height:1.45}
-      #handsEditorPanel textarea{height:150px;font:10px/1.35 monospace;resize:vertical}
-      #handsEditorPanel .he-section{margin:16px 0 7px;color:#e7bd72;font-weight:900;letter-spacing:1px}
-      #handsEditorPanel .he-status{color:#79d6a5;font-weight:800}
-    </style>
-    <aside class="he-side">
-      <h2>FABLE STRIKE 2</h2><p>РЕДАКТОР РУК И ОРУЖИЯ · F7</p>
-      <label>Модель<select data-model>
-        <option value="1">AK-47 + руки</option><option value="2">USP-S + руки</option><option value="3">M9 + руки</option>
-        <option value="5">Desert Eagle + руки</option><option value="6">UMP-45 + руки</option><option value="7">M4A1-S + руки</option>
-        <option value="8">AWP + руки</option><option value="9">MP7 + руки</option><option value="10">P90 + руки</option>
-      </select></label>
-      <div class="he-status" data-load-state>ПРОВЕРКА МОДЕЛИ…</div>
-      <div class="he-section">ПОЗИЦИЯ ОТНОСИТЕЛЬНО КАМЕРЫ</div>
-      <div class="he-grid">
-        <label>X<input type="number" step=".01" data-transform="x"></label>
-        <label>Y<input type="number" step=".01" data-transform="y"></label>
-        <label>Z<input type="number" step=".01" data-transform="z"></label>
-        <label>МАСШТАБ<input type="number" min=".001" step=".01" data-transform="scale"></label>
-      </div>
-      <div class="he-section">ПОВОРОТ · ГРАДУСЫ</div>
-      <div class="he-grid">
-        <label>RX<input type="number" step="1" data-transform="rx"></label>
-        <label>RY<input type="number" step="1" data-transform="ry"></label>
-        <label>RZ<input type="number" step="1" data-transform="rz"></label>
-      </div>
-      <div class="he-actions"><button data-reset>СБРОСИТЬ МОДЕЛЬ</button><button class="primary" data-save>СОХРАНИТЬ В БРАУЗЕРЕ</button></div>
-      <div class="he-section">ДИАГНОСТИКА GLB</div><pre data-model-info>Загрузка информации…</pre>
-      <div class="he-section">ЭКСПОРТ ДЛЯ CHATGPT</div>
-      <p>Скопируй этот JSON и отправь мне. В нём будут выбранная модель, файл, координаты, поворот, масштаб и размеры модели.</p>
-      <textarea data-export readonly></textarea>
-      <div class="he-actions"><button class="primary" data-copy>КОПИРОВАТЬ JSON</button><button data-close>ЗАКРЫТЬ · F7</button></div>
-      <p>Подсказка: X — влево/вправо, Y — выше/ниже, Z — ближе/дальше от камеры. Положительные и отрицательные значения допустимы. Меняй по чуть-чуть.</p>
-    </aside>`;
-  document.body.append(handsEditorPanel);
-  handsEditorPanel.querySelector('[data-model]').value=String(handsEditorSelected);
-  handsEditorPanel.querySelector('[data-model]').addEventListener('change',e=>handsEditorSelect(Number(e.target.value)));
-  for(const key of ['x','y','z','rx','ry','rz','scale']){
-    handsEditorPanel.querySelector('[data-transform="'+key+'"]').addEventListener('input',e=>{
-      const value=Number(e.target.value);if(!Number.isFinite(value))return;
-      handsTransforms[handsEditorSelected][key]=value;
-      applyHandsTransform(handsEditorSelected);handsEditorRefresh();
-    });
-  }
-  handsEditorPanel.querySelector('[data-reset]').addEventListener('click',()=>{
-    handsTransforms[handsEditorSelected]={x:0,y:0,z:0,rx:0,ry:0,rz:0,scale:1};
-    applyHandsTransform(handsEditorSelected);handsEditorRefresh();
-  });
-  handsEditorPanel.querySelector('[data-save]').addEventListener('click',()=>{saveHandsTransforms();notify('ПОЛОЖЕНИЕ МОДЕЛИ СОХРАНЕНО');});
-  handsEditorPanel.querySelector('[data-copy]').addEventListener('click',()=>{
-    const field=handsEditorPanel.querySelector('[data-export]');field.select();
-    if(navigator.clipboard?.writeText)navigator.clipboard.writeText(field.value).then(()=>notify('JSON СКОПИРОВАН')).catch(()=>notify('ВЫДЕЛИ JSON И СКОПИРУЙ ВРУЧНУЮ'));
-    else notify('ВЫДЕЛИ JSON И СКОПИРУЙ ВРУЧНУЮ');
-  });
-  handsEditorPanel.querySelector('[data-close]').addEventListener('click',handsEditorClose);
-  handsEditorSelect(handsEditorSelected);
 }
 for(const [id] of Object.entries(importedWeaponFiles))applyHandsTransform(id);
 // Отдельные загрузчики моделей персонажей CT и T.
@@ -1432,8 +1318,8 @@ function syncWeaponModels(){
   akModel.visible=weapon===1&&!hasImported;
   uspModel.visible=weapon===2&&!hasImported;
   for(const [id,model] of Object.entries(extraWeaponModels))model.visible=weapon===Number(id)&&!hasImported;
-  for(const [id,model] of importedWeaponModels)model.visible=handsEditorActive?handsEditorSelected===id:(playerAlive&&weapon===id);
-  importedWeaponRoot.visible=handsEditorActive||(playerAlive&&hasImported);
+  for(const [id,model] of importedWeaponModels)model.visible=playerAlive&&weapon===id;
+  importedWeaponRoot.visible=playerAlive&&hasImported;
   gun.visible=playerAlive&&weapon!==3&&!hasImported;
   arms.visible=playerAlive&&!hasImported;
   knife.visible=playerAlive&&weapon===3&&!hasImported;
@@ -1755,8 +1641,6 @@ $('#pauseSettings').addEventListener('click',()=>{
 controls.addEventListener('lock',()=>{setLoop('menu_music',false);menu.style.display='none';hud.style.display='block';});
 controls.addEventListener('unlock',()=>{setLoop('footsteps',false);if(buyMenuOpen||exitConfirmOpen)return;if(!matchEnded&&!matchActive){leaveGameplayTouchUI();setLoop('menu_music',true,.35);menu.style.display='grid';hud.style.display='none';}});
 addEventListener('keydown',e=>{
-  if(e.code==='F7'){if(!e.repeat)toggleHandsEditor();return;}
-  if(handsEditorActive){if(e.code==='Escape'){e.preventDefault();handsEditorClose();}return;}
   if(e.code==='F6'){if(!e.repeat)toggleSpawnEditor();return;}
   if(spawnEditorActive)return;
   if(e.code==='KeyN'&&!e.repeat&&matchActive&&!matchEnded){noclipEnabled=!noclipEnabled;velocityY=0;grounded=!noclipEnabled;move.up=false;move.down=false;notify(noclipEnabled?'NOCLIP ВКЛЮЧЁН · WASD / SPACE / CTRL':'NOCLIP ВЫКЛЮЧЕН');return;}
