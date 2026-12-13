@@ -943,6 +943,8 @@ const handsTransforms=(()=>{
   }catch{}
   // User-calibrated AK-47 + hands transform exported from the in-game editor.
   defaults[1]={x:0.17,y:-0.29,z:-0.25,rx:0,ry:61,rz:0,scale:1};
+  // M4A1-S uses the same first-person position and rotation as the calibrated AK.
+  defaults[7]={x:0.17,y:-0.29,z:-0.25,rx:0,ry:61,rz:0,scale:1};
   return defaults;
 })();
 function applyHandsTransform(id){
