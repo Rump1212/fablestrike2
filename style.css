@@ -1302,3 +1302,29 @@ html,body{
   width:0!important;height:0!important;
   display:none!important;background:transparent!important;
 }
+
+
+/* Full-screen spawn editor workspace */
+#spawnEditorPanel{position:fixed;inset:0;z-index:180;pointer-events:none;color:#eaf1f5;font:12px Arial,sans-serif}
+#spawnEditorPanel .spawn-editor-side{pointer-events:auto;position:absolute;inset:0 auto 0 0;width:310px;max-width:86vw;box-sizing:border-box;padding:22px 18px;background:linear-gradient(145deg,#101923f7,#172632f5);border-right:1px solid #536674;box-shadow:12px 0 40px #0006;display:flex;flex-direction:column;gap:10px;overflow:auto}
+#spawnEditorPanel header{display:flex;flex-direction:column;gap:5px;border-bottom:1px solid #3b4d59;padding-bottom:15px}
+#spawnEditorPanel header b{font-size:17px;letter-spacing:1.5px;color:#e6bd73}
+#spawnEditorPanel header span{font-size:11px;letter-spacing:2px;color:#aab9c2}
+#spawnEditorPanel .spawn-editor-mapname{font-weight:900;color:#fff;font-size:13px;padding:8px 0}
+#spawnEditorPanel .spawn-editor-section-title{font-size:10px;font-weight:900;letter-spacing:1.5px;color:#91a5b1;margin-top:8px}
+#spawnEditorPanel button{border:1px solid #506575;border-radius:4px;background:#243744;color:#edf3f6;padding:11px 9px;font-weight:900;cursor:pointer}
+#spawnEditorPanel button:hover,#spawnEditorPanel button.active{border-color:#e2b96e;background:#354b59}
+#spawnEditorPanel .spawn-editor-team{display:flex;gap:8px}
+#spawnEditorPanel .spawn-editor-team button{flex:1}
+#spawnEditorPanel [data-team=CT]{color:#58baff}
+#spawnEditorPanel [data-team=T]{color:#ff776c}
+#spawnEditorPanel .spawn-editor-primary,#spawnEditorPanel .spawn-editor-save{background:#d7b36d;color:#17232b;border-color:#d7b36d}
+#spawnEditorPanel .spawn-editor-hint,#spawnEditorPanel .spawn-editor-info{font-size:11px;line-height:1.55;color:#aebdc6;background:#1b2a35;border:1px solid #344956;border-radius:4px;padding:11px}
+#spawnEditorPanel .spawn-editor-actions{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+#spawnEditorPanel .spawn-editor-actions .danger{color:#ff8a80}
+#spawnEditorPanel .spawn-editor-spacer{flex:1;min-height:12px}
+#spawnEditorPanel .spawn-editor-close{background:#344a58}
+#spawnEditorPanel footer{font-size:10px;color:#8195a1;line-height:1.5;border-top:1px solid #3b4d59;padding-top:12px}
+#spawnEditorPanel .spawn-editor-map-hint{position:absolute;top:18px;left:330px;background:#101923d9;border:1px solid #506575;border-radius:4px;padding:10px 14px;font-weight:900;letter-spacing:1px}
+#spawnEditorPanel .ct-text{color:#58baff}#spawnEditorPanel .t-text{color:#ff776c}
+@media(max-width:600px){#spawnEditorPanel .spawn-editor-side{width:260px;padding:14px 12px}#spawnEditorPanel .spawn-editor-map-hint{left:270px;top:8px}}
