@@ -831,6 +831,64 @@ function createWeaponProp(id){
   g.visible=false;gun.add(g);extraWeaponModels[id]=g;return g;
 }
 for(const id of [4,5,6,7,8,9,10])createWeaponProp(id);
+
+// Imported first-person weapon models from assets/weapons.
+// The procedural models remain as a fallback if a GLB fails to load.
+const importedWeaponRoot=new THREE.Group();
+camera.add(importedWeaponRoot);
+const importedWeaponModels=new Map();
+const importedWeaponFiles={
+  1:'ak_47_assault_rifle.glb',
+  2:'usp-s__cyrex.glb',
+  3:'m9_bayonet.glb',
+  5:'deagle_sakura.glb',
+  6:'ump-45.glb',
+  7:'m4a1s_counter_strike_2.glb',
+  8:'awp.glb',
+  9:'mp7.glb',
+  10:'p90.glb'
+};
+const importedWeaponLoader=new GLTFLoader();
+function fitImportedWeapon(model,id){
+  model.updateMatrixWorld(true);
+  const bounds=new THREE.Box3().setFromObject(model);
+  if(bounds.isEmpty())throw new Error('Empty weapon model');
+  const size=bounds.getSize(new THREE.Vector3());
+  const axes=[size.x,size.y,size.z].sort((a,b)=>b-a);
+  const longest=Math.max(size.x,size.y,size.z);
+  // Keep the model's longest dimension along the barrel/view direction.
+  if(longest===size.x)model.rotation.y=Math.PI/2;
+  else if(longest===size.y)model.rotation.x=Math.PI/2;
+  model.updateMatrixWorld(true);
+  const rotatedBounds=new THREE.Box3().setFromObject(model);
+  const rotatedSize=rotatedBounds.getSize(new THREE.Vector3());
+  const targetLength=id===3?.78:([2,5].includes(id)?.72:(id===8?1.48:1.28));
+  const scale=targetLength/Math.max(rotatedSize.z,.001);
+  model.scale.setScalar(scale);
+  model.updateMatrixWorld(true);
+  const fitted=new THREE.Box3().setFromObject(model);
+  const center=fitted.getCenter(new THREE.Vector3());
+  model.position.x-=center.x;
+  model.position.y-=center.y;
+  model.position.z-=center.z;
+  model.position.add(new THREE.Vector3(.34,-.30,-.66));
+  model.rotation.z+=id===3?0:0;
+}
+for(const [idText,file] of Object.entries(importedWeaponFiles)){
+  const id=Number(idText);
+  importedWeaponLoader.load(new URL('../assets/weapons/'+file,import.meta.url).href,gltf=>{
+    const model=gltf.scene;
+    model.traverse(o=>{
+      if(o.isMesh){o.frustumCulled=false;o.castShadow=false;o.receiveShadow=false;}
+    });
+    try{fitImportedWeapon(model,id);}catch(error){console.warn('Could not fit weapon model:',file,error);return;}
+    model.visible=false;
+    importedWeaponRoot.add(model);
+    importedWeaponModels.set(id,model);
+    syncWeaponModels();
+  },undefined,error=>console.warn('Weapon GLB failed to load:',file,error));
+}
+
 // Blocky white Roblox-style arms, physically attached to the AK grip and handguard.
 const arms=new THREE.Group();
 const armWhite=material(0xf0f2f5,.98);
@@ -1210,12 +1268,15 @@ function saveActiveWeaponAmmo(){
   ammoPools[weapon].reserve=reserve;
 }
 function syncWeaponModels(){
-  akModel.visible=weapon===1;
-  uspModel.visible=weapon===2;
-  for(const [id,model] of Object.entries(extraWeaponModels))model.visible=weapon===Number(id);
-  gun.visible=playerAlive&&weapon!==3;
+  const hasImported=importedWeaponModels.has(weapon);
+  akModel.visible=weapon===1&&!hasImported;
+  uspModel.visible=weapon===2&&!hasImported;
+  for(const [id,model] of Object.entries(extraWeaponModels))model.visible=weapon===Number(id)&&!hasImported;
+  for(const [id,model] of importedWeaponModels)model.visible=playerAlive&&weapon===id;
+  importedWeaponRoot.visible=playerAlive&&hasImported;
+  gun.visible=playerAlive&&weapon!==3&&!hasImported;
   arms.visible=playerAlive;
-  knife.visible=playerAlive&&weapon===3;
+  knife.visible=playerAlive&&weapon===3&&!hasImported;
 }
 function setWeapon(n){
   n=Number(n);
