@@ -437,7 +437,7 @@ let customMapFloorMeshes=[];
 let customMapMainFloor=null;
 const customMapGroundRay=new THREE.Raycaster();
 function customMapGroundY(x,z){
-  if(selectedMap!=='custom'||!customMapFloorMeshes.length)return 0;
+  if((selectedMap!=='custom'&&selectedMap!=='dust2')||!customMapFloorMeshes.length)return 0;
   customMapGroundRay.set(new THREE.Vector3(x,100000,z),new THREE.Vector3(0,-1,0));
   customMapGroundRay.far=200000;
   const hits=customMapGroundRay.intersectObjects(customMapFloorMeshes,false);
@@ -445,9 +445,15 @@ function customMapGroundY(x,z){
   for(const hit of hits){
     if(!hit.face)continue;
     const normal=hit.face.normal.clone().applyMatrix3(new THREE.Matrix3().getNormalMatrix(hit.object.matrixWorld)).normalize();
-    if(normal.y>.55&&(floorY===null||hit.point.y>floorY))floorY=hit.point.y;
+    if(Math.abs(normal.y)>.55&&(floorY===null||hit.point.y>floorY))floorY=hit.point.y;
   }
-  return floorY===null?0:floorY;
+  if(floorY!==null)return floorY;
+  // Fallback for imported maps whose floor normals face downward or are not raycastable.
+  if(customMapMainFloor){
+    const box=new THREE.Box3().setFromObject(customMapMainFloor);
+    if(x>=box.min.x&&x<=box.max.x&&z>=box.min.z&&z<=box.max.z)return box.max.y;
+  }
+  return 0;
 }
 function playerSpawnY(x,z){return customMapGroundY(x,z)+1.7;}
 async function loadCustomMap(){
