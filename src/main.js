@@ -1067,7 +1067,11360 @@ const START_MONEY=800,MAX_MONEY=16000;
 let money=START_MONEY,lossStreak=0,buySeconds=15,roundFreezeSeconds=6,buyMenuOpen=false,hasHelmet=false,exitConfirmOpen=false,pauseMenuOpen=false;
 function addMoney(amount){money=Math.max(0,Math.min(MAX_MONEY,money+Math.round(amount)));return money;}
 function getKillReward(){const name=weaponDefs[weapon]?.name||'';if(weapon===3||/knife|нож/i.test(name))return 1500;if(/AWP/i.test(name))return 100;if(/UMP|MP7|P90|SMG/i.test(name))return 600;return 300;}
-function awardKillReward(victimTeam){const base=getKillReward();const ctBonus=playerTeam==='blue'&&victimTeam==='red'?50:0;addMoney(base+ctBonus);hudUpdate();notify('УБИЙСТВО · +
+function awardKillReward(victimTeam){const base=getKillReward();const ctBonus=playerTeam==='blue'&&victimTeam==='red'?50:0;addMoney(base+ctBonus);hudUpdate();notify('УБИЙСТВО · +let velocityY=0, grounded=true, lastShot=0, playerInvulnerableUntil=0;
+let playerMoveBlend=0,playerWalkPhase=0,playerStrafeLean=0;
+let playerAlive=true, spectatorMode=false, spectatorBot=null;
+const move={forward:false,back:false,left:false,right:false,shift:false,crouch:false};
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+let toastTimer=0;
+function notify(s){toast.textContent=s;clearTimeout(toastTimer);toastTimer=setTimeout(()=>toast.textContent='',1800);}
+function addKillFeed(killerName,weaponName){const feed=$('#killFeed');if(!feed)return;const row=document.createElement('div');row.className='kill-row';const killer=document.createElement('b');killer.textContent=killerName;const icon=document.createElement('span');icon.className='kill-weapon';icon.textContent=weaponName==='USP-S'?'◆':'▰';const victim=document.createElement('span');victim.textContent='БОТ';row.append(killer,icon,victim);feed.prepend(row);while(feed.children.length>5)feed.lastElementChild.remove();setTimeout(()=>{row.classList.add('fade');setTimeout(()=>row.remove(),500);},5000);}
+function hudUpdate(){
+  $('#health').textContent=Math.round(health); $('#armor').textContent=Math.round(armor); $('#kills').textContent=aimLabActive?aimLabHits:kills; $('#deaths').textContent=aimLabActive?Math.max(0,aimLabShots-aimLabHits):deaths;
+  $('#ammo').textContent=aimLabActive?'∞':weapon===3?'∞':ammo+' / '+reserve;
+  $('#weaponName').textContent=weaponDefs[weapon].name;
+  $('#timer').textContent=formatTime(matchSeconds);
+  $('#score').textContent=aimLabActive?'AIM LAB':roundsBlue+' : '+roundsRed;$('#round').textContent=aimLabActive?'ТРЕНИРОВКА': 'РАУНД '+roundNumber+' / 24';
+}
+function formatTime(s){const n=Math.max(0,Math.ceil(s));return String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0');}
+const buyItems={
+ gear:[{name:'Бронежилет',price:650,icon:'▰',action:'armor'},{name:'Бронежилет + шлем',price:1000,icon:'⬟',action:'helmet'},{name:'Аптечка',price:500,icon:'+',action:'medkit'}],
+ pistols:[{name:'USP-S',price:200,icon:'◀',action:'usp'},{name:'Glock-18',price:200,icon:'◀',action:'weapon_4'},{name:'Desert Eagle',price:700,icon:'◀',action:'weapon_5'},{name:'Боезапас',price:150,icon:'▤',action:'ammo'}],
+ smg:[{name:'UMP-45',price:1200,icon:'▰',action:'weapon_6'},{name:'MP7',price:1500,icon:'▰',action:'weapon_9'},{name:'P90',price:2350,icon:'▰',action:'weapon_10'}],
+ rifles:[{name:'AK-47',price:2700,icon:'━',action:'ak'},{name:'M4A1-S',price:2900,icon:'━',action:'weapon_7'},{name:'AWP',price:4750,icon:'━',action:'weapon_8'}],
+ grenades:[{name:'Светошумовая граната',price:200,icon:'●',disabled:true},{name:'Дымовая граната',price:300,icon:'●',disabled:true},{name:'Осколочная граната',price:300,icon:'●',disabled:true}]
+};
+const buyMenu=document.querySelector('#buyMenu'),buyGrid=document.querySelector('#buyGrid');
+let buyTab='pistols';
+const shopShapes={
+  'AK-47':'<path d="M12 30h18l7-5h35l9 5h20v7H79l-9 5H42l-8-5H12z"/><path d="M45 42l8 0 4 17-8 0zM75 26l18-3 3 4-17 4z"/>',
+  'M4A1-S':'<path d="M10 31h22l8-5h35l8 5h18v7H79l-7 5H42l-8-5H10z"/><path d="M44 42h9l3 15h-9zM83 28h19v5H83z"/>',
+  'AWP':'<path d="M7 31h25l8-5h43l8 5h13v6H88l-8 5H42l-8-5H7z"/><path d="M45 42h8l4 14h-9zM48 22h28v5H48z"/>',
+  'UMP-45':'<path d="M15 30h18l7-5h28l8 5h18v8H77l-7 5H41l-8-5H15z"/><path d="M45 42h9l3 14h-9z"/>',
+  'MP7':'<path d="M17 29h20l6-5h27l8 5h15v8H77l-7 5H43l-7-5H17z"/><path d="M47 42h8l3 13h-9z"/>',
+  'P90':'<path d="M15 26h70l8 7-8 11H25l-10-7z"/><path d="M45 43h10l4 13H48z"/>',
+  'USP-S':'<path d="M27 29h34l8 4h13v7H69l-8 4H36l-9-5z"/><path d="M40 43h12l3 16H43zM80 31h18v6H80z"/>',
+  'Glock-18':'<path d="M28 29h38l8 5h12v7H71l-8 4H37l-9-5z"/><path d="M41 43h12l3 15H44z"/>',
+  'Desert Eagle':'<path d="M24 27h48l10 7h12v8H76l-8 4H34l-10-6z"/><path d="M42 44h13l4 15H45z"/>'
+};
+let selectedBuyItem=null;
+const buyDescriptions={
+  'USP-S':'Точный стартовый пистолет с глушителем. Подходит для аккуратной стрельбы.','Боезапас':'Пополняет запас патронов для выбранного оружия.','Аптечка':'Восстанавливает здоровье, но не выше 100.',
+  'AK-47':'Мощная автоматическая винтовка. Основное оружие стороны Т.',
+  'Бронежилет':'Защита корпуса от входящего урона.',
+  'Бронежилет + шлем':'Полный комплект защиты головы и корпуса.',
+  'Glock-18':'Стартовый пистолет стороны Т.',
+  'M4A1-S':'Винтовка стороны КТ с глушителем.',
+  'Desert Eagle':'Тяжёлый пистолет с высоким уроном.',
+  'AWP':'Снайперская винтовка для дальних дистанций.'
+};
+function updateBuyPreview(item){
+  selectedBuyItem=item;
+  const shape=shopShapes[item?.name]||'<circle cx="60" cy="36" r="13"/>';
+  $('#buyPreviewSvg').innerHTML='<svg viewBox="0 0 120 70" role="img" aria-label="Изображение '+(item?.name||'предмета')+'"><g fill="currentColor" stroke="#101719" stroke-width="1.5" stroke-linejoin="round">'+shape+'</g></svg>';
+  $('#buyPreviewName').textContent=item?.name||'ВЫБЕРИ ПРЕДМЕТ';
+  $('#buyPreviewCategory').textContent=buyTab==='gear'?'СНАРЯЖЕНИЕ':buyTab==='pistols'?'ПИСТОЛЕТ':buyTab==='rifles'?'ВИНТОВКА':buyTab==='smg'?'ПИСТОЛЕТ-ПУЛЕМЁТ':'ГРАНАТА';
+  $('#buyPreviewType').textContent=item?.disabled?'СКОРО В ИГРЕ':item?.action?'ДОСТУПНО ДЛЯ ПОКУПКИ':'ПРЕДМЕТ';
+  $('#buyPreviewDesc').textContent=buyDescriptions[item?.name]||'Предмет экипировки для матча.';
+  $('#buyPreviewPrice').textContent='$'+(item?.price??0);
+  const stats={
+    'AK-47':['34','30 / 90','ДАЛЬНЯЯ'],'USP-S':['42','12 / 36','СРЕДНЯЯ'],
+    'Glock-18':['25','20 / 120','СРЕДНЯЯ'],'Desert Eagle':['62','7 / 35','ДАЛЬНЯЯ'],
+    'UMP-45':['29','25 / 100','СРЕДНЯЯ'],'MP7':['27','30 / 120','СРЕДНЯЯ'],
+    'P90':['24','50 / 100','СРЕДНЯЯ'],'M4A1-S':['31','25 / 75','ДАЛЬНЯЯ'],
+    'AWP':['90','5 / 30','ДАЛЬНЯЯ'],'Боезапас':['—','ПОПОЛНЕНИЕ','—'],'Аптечка':['+50','—','—']
+  };
+  const stat=stats[item?.name]||['—','—','—'];
+  $('#buyStatDamage').textContent=stat[0];$('#buyStatAmmo').textContent=stat[1];$('#buyStatRange').textContent=stat[2];
+  const purchase=$('#buyPurchase');
+  const activeDef=weaponDefs[weapon];
+  const alreadyFull=(item?.action==='ammo'&&!!ammoPools[weapon]&&!!activeDef&&ammoPools[weapon].reserve>=activeDef.reserve)||(item?.action==='medkit'&&health>=100);
+  purchase.disabled=!item||!!item.disabled||!item.action||money<item.price||buySeconds<=0||alreadyFull;
+  purchase.innerHTML=purchase.disabled?'НЕДОСТУПНО <span>—</span>':'КУПИТЬ <span>↗</span>';
+  document.querySelectorAll('.buy-card').forEach(card=>card.classList.toggle('selected',Number(card.dataset.index)===((buyItems[buyTab]||[]).indexOf(item))));
+}
+function renderBuyMenu(){
+  $('#buyMoney').textContent='
+  $('#buyTimer').textContent=formatTime(buySeconds);
+  $('#buyTeamLabel').textContent='СТОРОНА · '+(playerTeam==='blue'?'КТ':'Т');
+  buyGrid.innerHTML='';
+  const items=buyItems[buyTab]||[];
+  items.forEach((item,index)=>{
+    const card=document.createElement('button');
+    const unaffordable=money<item.price;
+    card.className='buy-card';
+    card.dataset.index=String(index);
+    card.disabled=false;
+    card.classList.toggle('coming-soon',!!item.disabled);
+    card.classList.toggle('unaffordable',!item.disabled&&unaffordable);
+    card.setAttribute('aria-label',item.name+' — $'+item.price);
+    const shape=shopShapes[item.name]||'<circle cx="60" cy="36" r="13"/>';
+    card.innerHTML='<span class="slot">'+String(index+1).padStart(2,'0')+'</span><span class="item-name"></span><span class="shop-preview"><svg viewBox="0 0 120 70" role="img" aria-label="Миниатюра"><g fill="currentColor" stroke="#111820" stroke-width="1.5" stroke-linejoin="round">'+shape+'</g></svg></span><span class="price"></span>';
+    card.querySelector('.item-name').textContent=item.name;
+    card.querySelector('.price').textContent='$'+item.price+(unaffordable?' · НЕ ХВАТАЕТ':'');
+    card.addEventListener('click',()=>updateBuyPreview(item));
+    buyGrid.appendChild(card);
+  });
+  const current=items.includes(selectedBuyItem)?selectedBuyItem:(items.find(item=>!item.disabled&&item.action)||items[0]);
+  updateBuyPreview(current||null);
+}
+function saveActiveWeaponAmmo(){
+  if(weapon===3)return;
+  if(!ammoPools[weapon])ammoPools[weapon]={ammo:ammo,reserve:reserve};
+  ammoPools[weapon].ammo=ammo;
+  ammoPools[weapon].reserve=reserve;
+}
+function syncWeaponModels(){
+  akModel.visible=weapon===1;
+  uspModel.visible=weapon===2;
+  for(const [id,model] of Object.entries(extraWeaponModels))model.visible=weapon===Number(id);
+  gun.visible=playerAlive&&weapon!==3;
+  arms.visible=playerAlive;
+  knife.visible=playerAlive&&weapon===3;
+}
+function setWeapon(n){
+  n=Number(n);
+  if(!weaponDefs[n])return;
+  // Switching slots never removes a purchased weapon or grants ownership.
+  if(!aimLabActive&&n!==3&&!ownedWeapons.has(n)){
+    notify('СНАЧАЛА КУПИ ОРУЖИЕ В МАГАЗИНЕ · B');
+    return;
+  }
+  if(weapon!==n&&matchActive)playSound(n===2?'draw_usp':'weapon_switch',.45);
+  saveActiveWeaponAmmo();
+  weapon=n;reloading=false;reloadToken++;if(n!==8)setAwpScope(false);
+  if(n!==3){
+    const def=weaponDefs[n];
+    if(!ammoPools[n])ammoPools[n]={ammo:def.mag,reserve:def.reserve};
+    ammo=ammoPools[n].ammo;
+    reserve=ammoPools[n].reserve;
+  }else{
+    ammo=0;reserve=0;
+  }
+  syncWeaponModels();
+  if(!aimLabActive)window.fableOnlineSend?.({type:'action',action:'weapon',weapon:n});
+  hudUpdate();
+}
+function reload(){
+  const def=weaponDefs[weapon];
+  if(weapon===3||reloading||ammo>=def.mag||reserve<=0||!matchActive)return;
+  reloading=true;const token=++reloadToken;window.fableOnlineSend?.({type:'action',action:'reload',weapon});notify('ПЕРЕЗАРЯДКА');
+  const reloadSounds={1:'reload_ak',4:'reload_glock',5:'reload_deagle',6:'reload_ump45',7:'reload_m4a1s',10:'reload_p90'};
+  const reloadSound=reloadSounds[weapon];
+  if(reloadSound)playSound(reloadSound,.75);
+  setTimeout(()=>{
+    if(token!==reloadToken)return;
+    const count=Math.min(def.mag-ammo,reserve);ammo+=count;reserve-=count;saveActiveWeaponAmmo();reloading=false;hudUpdate();
+  },def.reload);
+}
+function collides(x,z,r=.38){
+  const mapScale=selectedMap==='sandstone'?.78:1;
+  const boundX=selectedMap==='urban'?47.2:38.2*mapScale,boundZ=selectedMap==='urban'?47.2:37.2*mapScale;
+  const minX=-boundX,maxX=boundX,minZ=-boundZ,maxZ=boundZ;
+  if(x<minX+r||x>maxX-r||z<minZ+r||z>maxZ-r)return true;
+  return solids.some(s=>x+r>s.minX&&x-r<s.maxX&&z+r>s.minZ&&z-r<s.maxZ);
+}
+function findBotPath(sx,sz,tx,tz){
+  const cell=1.6,min=-48,count=60,total=count*count;
+  const index=(x,z)=>z*count+x;
+  const coord=(v)=>min+(v+.5)*cell;
+  const sxg=Math.max(0,Math.min(count-1,Math.floor((sx-min)/cell)));
+  const szg=Math.max(0,Math.min(count-1,Math.floor((sz-min)/cell)));
+  const start=index(sxg,szg),parent=new Int32Array(total);parent.fill(-2);
+  const queue=new Int32Array(total);let head=0,tail=0,goal=-1;
+  queue[tail++]=start;parent[start]=-1;
+  const dirs=[[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[1,-1],[-1,1],[1,1]];
+  while(head<tail){
+    const cur=queue[head++],cx=cur%count,cz=Math.floor(cur/count),wx=coord(cx),wz=coord(cz);
+    if(Math.hypot(wx-tx,wz-tz)<=2.35){goal=cur;break;}
+    for(const [ox,oz] of dirs){
+      const nx=cx+ox,nz=cz+oz;if(nx<0||nz<0||nx>=count||nz>=count)continue;
+      const ni=index(nx,nz);if(parent[ni]!==-2)continue;
+      const px=coord(nx),pz=coord(nz);
+      if(collides(px,pz,.43))continue;
+      if(ox&&oz&&(collides(coord(cx+ox),wz,.43)||collides(wx,coord(cz+oz),.43)))continue;
+      parent[ni]=cur;queue[tail++]=ni;
+    }
+  }
+  if(goal<0)return [];
+  const route=[];for(let at=goal;at!==start&&at>=0;at=parent[at])route.push({x:coord(at%count),z:coord(Math.floor(at/count))});
+  route.reverse();return route;
+}
+function respawnPlayer(){
+  const occupied=bots.filter(b=>b.alive&&b.team===playerTeam).map(b=>({x:b.root.position.x,z:b.root.position.z}));
+  const p=chooseSpawn(playerTeam,null,occupied);camera.position.set(p[0],playerSpawnY(p[0],p[1]),p[1]);velocityY=0;grounded=true;health=100;armor=0;
+  playerInvulnerableUntil=performance.now()+2200;hudUpdate();notify('ВОЗРОЖДЕНИЕ');
+}
+function damagePlayer(amount,killerId=null){
+  if(!playerAlive||performance.now()<playerInvulnerableUntil||!matchActive)return;
+  playSound('player_hit',.65);
+  const absorbed=Math.min(armor,amount*.65);
+  armor=Math.round(Math.max(0,armor-absorbed));
+  health=Math.round(Math.max(0,health-(amount-absorbed)));hudUpdate();
+  if(health===0){
+    deaths++;playerAlive=false;spectatorMode=true;
+    playSound('player_death',.55);
+    gun.visible=false;arms.visible=false;knife.visible=false;
+    spectatorBot=bots.find(b=>b.alive&&b.team===playerTeam)||null;
+    notify('ВЫ УБИТЫ — РЕЖИМ НАБЛЮДАТЕЛЯ');
+    window.fableOnlineSend?.({type:'death',killerId});
+    hudUpdate();
+  }
+}
+function killBot(bot){
+  if(!bot.alive)return;bot.alive=false;scene.remove(bot.root);kills++;awardKillReward(bot.team);
+  addKillFeed('ВЫ',weaponDefs[weapon]?.name||'AK-47');
+  notify('ПРОТИВНИК УСТРАНЁН');
+  bot.nextRespawn=Infinity;
+}
+function clearShot(from,to){
+  // Проверяем отрезок выстрела по реальным мировым границам всех твёрдых
+  // объектов карты. Box3 учитывает масштаб mapRoot и не зависит от Raycaster.
+  const delta=new THREE.Vector3().subVectors(to,from);
+  const distance=delta.length();
+  if(distance<0.05)return true;
+  const ray=new THREE.Ray(from,delta.multiplyScalar(1/distance));
+  const box=new THREE.Box3();
+  const hitPoint=new THREE.Vector3();
+  for(const solid of solids){
+    const mesh=solid.mesh;
+    mesh.updateWorldMatrix(true,false);
+    box.setFromObject(mesh);
+    if(!box.isEmpty()&&ray.intersectBox(box,hitPoint)){
+      const hitDistance=from.distanceTo(hitPoint);
+      // Не считаем касание самой цели/последних сантиметров препятствием.
+      if(hitDistance>0.08&&hitDistance<distance-0.18)return false;
+    }
+  }
+  return true;
+}
+function shoot(){
+  if((!controls.isLocked&&!touchControlsActive)||!matchActive||matchEnded||!playerAlive||roundFreezeSeconds>0)return;
+  if(aimLabActive){aimLabShoot();return;}
+  const now=performance.now(),def=weaponDefs[weapon];
+  if(now-lastShot<def.delay||reloading)return;
+  lastShot=now;
+  window.fableOnlineSend?.({type:'action',action:'fire'});
+  if(weapon!==3){
+    const rifle=[1,6,7,9,10].includes(weapon),sniper=weapon===8,heavy=weapon===5;
+    recoilKick=Math.min(recoilKick+(sniper?.11:rifle?.075:heavy?.085:.035),.30);
+    recoilSide+=(Math.random()-.5)*(rifle?.035:heavy?.028:.014);
+    recoilRoll+=(Math.random()-.5)*.018;
+    cameraRecoil=Math.min(cameraRecoil+(sniper?.028:rifle?.014:heavy?.018:.006),.16);
+    shotBloom=Math.min(shotBloom+(sniper?.0004:rifle?.0032:heavy?.004:.0012),.025);
+  }
+  if(weapon===3){
+    playSound('knife_swing',.65);
+    const candidates=bots.filter(b=>b.alive&&b.team===enemyTeam);
+    const target=candidates.map(b=>({b,d:camera.position.distanceTo(b.root.position)})).filter(o=>o.d<2.7).sort((a,b)=>a.d-b.d)[0];
+    if(target){target.b.hp=Math.max(0,target.b.hp-GAME_DAMAGE);if(target.b.hp<=0)killBot(target.b);else notify('ПОПАДАНИЕ');}else notify('СЛИШКОМ ДАЛЕКО');
+    knife.rotation.x=-.8;setTimeout(()=>knife.rotation.x=0,130);return;
+  }
+  if(ammo<=0){notify('НЕТ ПАТРОНОВ — НАЖМИ R');return;}
+  const shotSounds={1:'gunshot_ak',2:'gunshot_usp',4:'gunshot_glock',5:'gunshot_deagle',6:'gunshot_ump45',7:'gunshot_m4a1s',10:'gunshot_p90'};
+  const shotSound=shotSounds[weapon];
+  if(shotSound)playSound(shotSound,.72);
+  ammo--;saveActiveWeaponAmmo();hudUpdate();
+  const airbornePenalty=grounded?0:0.03;
+  const spread=def.spread+shotBloom+airbornePenalty;
+  // Randomized shot dispersion grows during sustained fire and settles after a pause.
+  raycaster.setFromCamera(new THREE.Vector2((Math.random()-.5)*spread,(Math.random()-.5)*spread),camera);
+  raycaster.far=140;
+  const parts=[];for(const b of bots)if(b.alive)b.root.traverse(o=>{if(o.isMesh)parts.push(o);});
+  const remoteParts=[];for(const remote of remotePlayers.values())remote.root.traverse(o=>{if(o.isMesh)remoteParts.push(o);});
+  const hits=raycaster.intersectObjects([...parts,...remoteParts,...solids.map(s=>s.mesh)],false);
+  const tracerStart=raycaster.ray.origin.clone();
+  const tracerEnd=hits.length?hits[0].point.clone():tracerStart.clone().add(raycaster.ray.direction.clone().multiplyScalar(140));
+  spawnTracer(tracerStart,tracerEnd,0xffd36a);
+  if(hits.length){
+    const hit=hits[0];
+    const remoteTarget=hit.object.userData.playerId;
+    if(remoteTarget&&remoteTarget!==window.fableOnlinePlayerId){
+      const zone=hit.object===remotePlayers.get(remoteTarget)?.root.children[1]?'head':'body';
+      const damage=weapon===8?100:Math.max(1,Math.round(GAME_DAMAGE*(zone==='head'?2:1)));
+      window.fableOnlineSend?.({type:'action',action:'hit',targetId:remoteTarget,damage,weapon,zone});
+      notify('ПОПАДАНИЕ ПО ИГРОКУ');
+    }
+    const bot=bots.find(b=>b.alive&&b.root.getObjectById(hit.object.id));
+    if(bot){
+      if(bot.team===playerTeam){}
+      else {
+        const zone=hit.object.userData.hitZone||'body';
+        if(zone==='head')playSound('headshot',.32);
+        const zoneMultiplier=zone==='head'?3:zone==='legs'?.75:1;
+        // Все виды оружия используют одинаковый базовый урон; зона попадания даёт общий множитель.
+        const dealt=weapon===8?100:Math.max(1,Math.round(GAME_DAMAGE*zoneMultiplier));
+        bot.hp=Math.max(0,bot.hp-dealt);
+        if(bot.hp<=0)killBot(bot);
+      }
+    }
+  }
+  // Recoil moves the weapon model only; camera orientation remains controlled by mouse input.
+}
+async function startMatch(){
+  if((selectedMap==='custom'||selectedMap==='dust2')){
+    try{notify(selectedMap==='dust2'?'ЗАГРУЗКА CS DUST 2…':'ЗАГРУЗКА ПОЛЬЗОВАТЕЛЬСКОЙ КАРТЫ…');await loadCustomMap();}
+    catch(error){console.error(error);notify('ОШИБКА КАРТЫ: '+error.message);throw error;}
+  }
+  setLoop('menu_music',false);
+  aimLabActive=selectedMap==='aimlab';aimLabShots=0;aimLabHits=0;aimLabLastShot=0;aimLabWeaponIndex=0;
+  kills=0;deaths=0;health=100;armor=0;money=START_MONEY;lossStreak=0;buySeconds=aimLabActive?0:15;roundFreezeSeconds=aimLabActive?0:6;hasHelmet=false;resetRoundAmmo(true);setWeapon(aimLabActive?1:2);playerAlive=true;spectatorMode=false;spectatorBot=null;gun.visible=!aimLabActive&&weapon!==3;arms.visible=!aimLabActive;knife.visible=!aimLabActive&&weapon===3;matchSeconds=aimLabActive?3600:100;matchEnded=false;matchActive=true;roundNumber=1;roundsBlue=0;roundsRed=0;
+  camera.rotation.order='YXZ';camera.rotation.set(0,0,0,'YXZ');recoilKick=0;recoilSide=0;recoilRoll=0;cameraRecoil=0;appliedCameraRecoil=0;shotBloom=0;
+  const p=assignRoundSpawns();camera.position.set(p[0],1.7,p[1]);hudUpdate();playSound('round_start',.8);
+  if(aimLabActive){createAimLabPanel();for(const t of aimLabTargets)resetAimLabTarget(t);notify('AIM LAB · ПОПАДАЙ ПО СВЕТЯЩИМСЯ СФЕРАМ');}else{clearAimLabPanel();notify('ЗАКУПКА · СТАРТ ЧЕРЕЗ 6 СЕКУНД');}
+  menu.style.display='none';hud.style.display='block';enterGameplay();
+}
+window.rebornStartMatch=startMatch;
+function onlineApplyRoundEnd(data){
+  if(!isOnlineMatch||!matchActive)return;
+  matchActive=false;onlineTimeoutSent=false;roundsBlue=Number(data.score?.CT)||0;roundsRed=Number(data.score?.T)||0;
+  const onlineWon=data.winner===(playerTeam==='blue'?'CT':'T');
+  if(data.winner){if(onlineWon)lossStreak=0;else lossStreak=Math.min(4,lossStreak+1);const reward=onlineWon?2300:[1400,1900,2400,2900,3400][lossStreak-1];addMoney(reward);notify((onlineWon?'РАУНД ЗА ВАМИ':'РАУНД ЗА ПРОТИВНИКОМ')+' · +playSound('round_lose',.65);notify(data.winner?(data.winner===(playerTeam==='blue'?'CT':'T')?'РАУНД ЗА ВАМИ':'РАУНД ЗА ПРОТИВНИКОМ'):'НИЧЬЯ В РАУНДЕ');
+  if(roundsBlue>=13||roundsRed>=13){endMatch(playerTeam==='blue'?roundsBlue>roundsRed:roundsRed>roundsBlue);return;}
+  if(window.fableOnlineIsHost)setTimeout(()=>window.fableOnlineSend?.({type:'next_round'}),2300);
+}
+function onlineApplyRoundStart(data){
+  if(!isOnlineMatch)return;
+  roundNumber=Number(data.round)||roundNumber+1;roundsBlue=Number(data.score?.CT)||0;roundsRed=Number(data.score?.T)||0;
+  health=100;armor=0;buySeconds=15;roundFreezeSeconds=6;matchSeconds=100;playerAlive=true;spectatorMode=false;spectatorBot=null;onlineTimeoutSent=false;
+  resetRoundAmmo();setWeapon(weapon);gun.visible=weapon!==3;arms.visible=true;knife.visible=weapon===3;
+  const p=assignRoundSpawns();camera.position.set(p[0],1.7,p[1]);playerInvulnerableUntil=performance.now()+1800;matchActive=true;matchEnded=false;hudUpdate();enterGameplay();notify('РАУНД '+roundNumber+' · ЗАКУПКА');
+}
+window.rebornOnlineRoundEnd=onlineApplyRoundEnd;window.rebornOnlineRoundStart=onlineApplyRoundStart;
+function endRound(won){
+  if(isOnlineMatch||!matchActive||matchEnded)return;matchActive=false;
+  if(won){if(playerTeam==='blue')roundsBlue++;else roundsRed++;}else{if(playerTeam==='blue')roundsRed++;else roundsBlue++;}
+  if(won)lossStreak=0;else lossStreak=Math.min(4,lossStreak+1);
+  const roundReward=won?2300:[1400,1900,2400,2900,3400][lossStreak-1];addMoney(roundReward);
+  hudUpdate();playSound(won?'round_win':'round_lose',.8);notify((won?'РАУНД ЗА ВАМИ':'РАУНД ЗА ПРОТИВНИКОМ')+' · +$'+roundReward);
+  if(roundsBlue>=13||roundsRed>=13){endMatch(playerTeam==='blue'?roundsBlue>roundsRed:roundsRed>roundsBlue);return;}
+  roundNumber++;setTimeout(()=>{if(matchEnded)return;health=100;armor=0;buySeconds=15;roundFreezeSeconds=6;resetRoundAmmo();setWeapon(weapon);playerAlive=true;spectatorMode=false;spectatorBot=null;gun.visible=weapon!==3;arms.visible=true;knife.visible=weapon===3;kills=0;matchSeconds=100;const p=assignRoundSpawns();camera.position.set(p[0],1.7,p[1]);playerInvulnerableUntil=performance.now()+1800;matchActive=true;hudUpdate();enterGameplay();notify('ЗАКУПКА · СТАРТ ЧЕРЕЗ 6 СЕКУНД');},2200);
+}
+function endMatch(won){
+  if(matchEnded)return;matchEnded=true;matchActive=false;clearAimLabPanel();playSound(won?'round_win':'round_lose',.9);notify(won?'ПОБЕДА В МАТЧЕ':'ПОРАЖЕНИЕ');
+  setTimeout(()=>{controls.unlock();setLoop('menu_music',true,.35);menu.style.display='grid';$('#menuTitle').textContent=won?'ПОБЕДА':'МАТЧ ОКОНЧЕН';$('#menuText').textContent='Результат: '+kills+' фрагов · '+deaths+' смертей. Нажми, чтобы сыграть ещё раз.';},1200);
+}
+function openExitConfirm(){
+  if(!matchActive||matchEnded||exitConfirmOpen)return;
+  exitConfirmOpen=true;pauseMenuOpen=true;mouseFireHeld=false;touchFireHeld=false;
+  move.forward=move.back=move.left=move.right=move.shift=move.crouch=false;
+  const dialog=$('#exitConfirm');dialog.classList.add('visible');dialog.setAttribute('aria-hidden','false');
+  if(controls.isLocked)controls.unlock();
+}
+function closeExitConfirm(){
+  if(!exitConfirmOpen)return;
+  exitConfirmOpen=false;pauseMenuOpen=false;
+  const dialog=$('#exitConfirm');dialog.classList.remove('visible');dialog.setAttribute('aria-hidden','true');
+  if(matchActive&&!matchEnded&&playerAlive)enterGameplay();
+}
+function confirmExitMatch(){
+  exitConfirmOpen=false;pauseMenuOpen=false;matchActive=false;matchEnded=true;clearAimLabPanel();buyMenuOpen=false;
+  $('#exitConfirm').classList.remove('visible');$('#exitConfirm').setAttribute('aria-hidden','true');
+  $('#buyMenu').classList.remove('open');$('#buyMenu').setAttribute('aria-hidden','true');
+  controls.unlock();setLoop('menu_music',true,.35);hud.style.display='none';menu.style.display='grid';
+  $('#menuTitle').innerHTML='МАТЧ <em>ЗАВЕРШЁН</em>';
+  $('#menuText').textContent='Ты покинул матч. Нажми «Играть», чтобы начать новый.';
+  
+}
+$('#exitContinue').addEventListener('click',closeExitConfirm);
+$('#exitLeave').addEventListener('click',confirmExitMatch);
+$('#pauseSettings').addEventListener('click',()=>{
+  const modal=$('#settingsModal');
+  modal.classList.add('visible');modal.setAttribute('aria-hidden','false');
+});
+
+controls.addEventListener('lock',()=>{setLoop('menu_music',false);menu.style.display='none';hud.style.display='block';});
+controls.addEventListener('unlock',()=>{setLoop('footsteps',false);if(buyMenuOpen||exitConfirmOpen)return;if(!matchEnded&&!matchActive){leaveGameplayTouchUI();setLoop('menu_music',true,.35);menu.style.display='grid';hud.style.display='none';}});
+addEventListener('keydown',e=>{
+  if(e.code==='F6'){if(!e.repeat)toggleSpawnEditor();return;}
+  if(spawnEditorActive)return;
+  if(e.code==='KeyW')move.forward=true;if(e.code==='KeyS')move.back=true;
+  if(e.code==='KeyA')move.left=true;if(e.code==='KeyD')move.right=true;
+  if(e.code==='ShiftLeft'||e.code==='ShiftRight')move.shift=true;
+  if(e.code==='KeyC')move.crouch=true;
+  if(e.code==='Space'&&grounded&&controls.isLocked&&roundFreezeSeconds<=0){playSound('jump',.55);velocityY=6.2;grounded=false;}
+  if(e.code==='KeyB'){if(buyMenuOpen)closeBuyMenu();else openBuyMenu();return;}
+  if(e.code==='Escape'&&buyMenuOpen){e.preventDefault();closeBuyMenu();return;}
+  if(e.code==='Escape'&&matchActive&&!matchEnded){e.preventDefault();e.stopImmediatePropagation();openExitConfirm();return;}
+  if(e.code==='KeyR')reload();
+  if(e.code==='KeyF'&&controls.isLocked&&matchActive&&playerAlive&&!buyMenuOpen&&inspectTimer<=0)inspectTimer=1.15;
+  if(e.code==='Digit1')setWeapon(1);
+  if(e.code==='Digit2')setWeapon(2);if(e.code==='Digit3')setWeapon(3);
+  if(e.code==='Digit4')setWeapon(4);if(e.code==='Digit5')setWeapon(5);
+  if(e.code==='Digit6')setWeapon(6);if(e.code==='Digit7')setWeapon(7);if(e.code==='Digit8')setWeapon(8);
+  if(e.code==='Digit9')setWeapon(9);if(e.code==='Digit0')setWeapon(10);
+});
+addEventListener('keyup',e=>{
+  if(e.code==='KeyW')move.forward=false;if(e.code==='KeyS')move.back=false;
+  if(e.code==='KeyA')move.left=false;if(e.code==='KeyD')move.right=false;
+  if(e.code==='ShiftLeft'||e.code==='ShiftRight')move.shift=false;
+  if(e.code==='KeyC')move.crouch=false;
+});
+addEventListener('mousedown',e=>{
+  if(e.button===2){if(weapon===8)setAwpScope(true);return;}
+  if(e.button!==0)return;
+  mouseFireHeld=true;
+  shoot();
+});
+addEventListener('mouseup',e=>{if(e.button===0)mouseFireHeld=false;if(e.button===2)setAwpScope(false);});
+addEventListener('blur',()=>{mouseFireHeld=false;});
+document.addEventListener('pointerlockchange',()=>{if(!controls.isLocked)mouseFireHeld=false;});
+function updateBots(dt,now){
+  if(roundFreezeSeconds>0)return;
+  const living=bots.filter(b=>b.alive);
+  // Solid body separation: resolve overlap several times before AI movement.
+  const bodyGap=1.02;
+  for(let pass=0;pass<3;pass++){
+    for(let i=0;i<living.length;i++)for(let j=i+1;j<living.length;j++){
+      const a=living[i].root.position,b=living[j].root.position;
+      let dx=b.x-a.x,dz=b.z-a.z,d=Math.hypot(dx,dz);
+      if(d>=bodyGap)continue;
+      if(d<.001){dx=(i%2?1:-1);dz=(j%2?1:-1);d=Math.hypot(dx,dz);}
+      const overlap=bodyGap-d,ux=dx/d,uz=dz/d;
+      const ax=a.x-ux*overlap*.5,az=a.z-uz*overlap*.5;
+      const bx=b.x+ux*overlap*.5,bz=b.z+uz*overlap*.5;
+      const canA=!collides(ax,az,.42),canB=!collides(bx,bz,.42);
+      if(canA&&canB){a.x=ax;a.z=az;b.x=bx;b.z=bz;}
+      else if(canA){a.x-=ux*overlap;a.z-=uz*overlap;}
+      else if(canB){b.x+=ux*overlap;b.z+=uz*overlap;}
+    }
+  }
+  for(const bot of bots){
+    if(!bot.alive)continue;
+    const pos=bot.root.position;
+    let target=null,dist=Infinity;
+    if(bot.team!==playerTeam){
+      if(playerAlive){
+        target={position:camera.position,isPlayer:true};
+        dist=Math.hypot(camera.position.x-pos.x,camera.position.z-pos.z);
+      }
+      for(const ally of living){
+        if(!ally.alive||ally.team!==playerTeam)continue;
+        const d=Math.hypot(ally.root.position.x-pos.x,ally.root.position.z-pos.z);
+        if(d<dist){dist=d;target={position:ally.root.position,bot:ally};}
+      }
+    }else{
+      // CT teammates hunt only red-team bots; never treat the player as an enemy or follow target.
+      for(const enemy of living){
+        if(enemy===bot||!enemy.alive||enemy.team===bot.team)continue;
+        const d=Math.hypot(enemy.root.position.x-pos.x,enemy.root.position.z-pos.z);
+        if(d<dist){dist=d;target={position:enemy.root.position,bot:enemy};}
+      }
+    }
+    // Цель каждый кадр выбирается по ближайшему противнику; фиксированных маршрутных точек нет.
+    bot.phase+=dt*7;
+    const combatRange=40;
+    const movingBot=dist>combatRange;
+    if(bot.mixer){bot.mixer.update(dt);setTeamCharacterAnimation(bot,movingBot?'run':'idle');}
+    const stride=movingBot?Math.sin(bot.phase)*.52:0;
+    bot.legs[0].rotation.x=stride;bot.legs[1].rotation.x=-stride;
+    bot.feet[0].rotation.x=-stride*.42;bot.feet[1].rotation.x=stride*.42;
+    bot.arms[0].rotation.x=-stride*.48;bot.arms[1].rotation.x=stride*.48;
+    bot.torso.position.y=1.28+(movingBot?Math.abs(Math.sin(bot.phase*2))*.035:0);
+    bot.chest.position.y=1.42+(movingBot?Math.abs(Math.sin(bot.phase*2))*.035:0);
+    bot.head.position.y=1.88+(movingBot?Math.abs(Math.sin(bot.phase*2))*.035:0);
+    if(!target)continue;
+    const dx=target.position.x-pos.x,dz=target.position.z-pos.z,d=Math.hypot(dx,dz);
+    // Rebuild a compact grid route when needed; target motion alone does not force a full search every frame.
+    if(now>bot.pathAt||!bot.path.length||!bot.pathTarget||Math.hypot(target.position.x-bot.pathTarget.x,target.position.z-bot.pathTarget.z)>2.2){
+      bot.path=findBotPath(pos.x,pos.z,target.position.x,target.position.z);
+      bot.pathTarget={x:target.position.x,z:target.position.z};bot.pathCursor=0;bot.pathAt=now+620+(bot.index%4)*75;
+    }
+    while(bot.pathCursor<bot.path.length&&Math.hypot(bot.path[bot.pathCursor].x-pos.x,bot.path[bot.pathCursor].z-pos.z)<1.05)bot.pathCursor++;
+    const waypoint=bot.path[bot.pathCursor]||target.position;
+    const moveDx=waypoint.x-pos.x,moveDz=waypoint.z-pos.z;
+    bot.root.rotation.y=Math.atan2(dx,dz);
+    const muzzle=pos.clone().add(new THREE.Vector3(Math.sin(bot.root.rotation.y)*.48,1.55,Math.cos(bot.root.rotation.y)*.48));
+    const aim=target.position.clone?target.position.clone():new THREE.Vector3(target.position.x,1.25,target.position.z);
+    aim.y=target.isPlayer?camera.position.y:1.25;
+    const hasSight=clearShot(muzzle,aim);
+    if(d>combatRange||!hasSight){
+      const waypointDistance=Math.hypot(moveDx,moveDz);
+      const step=Math.min(4.6*dt,Math.max(.12,waypointDistance-.48));
+      const baseAngle=Math.atan2(moveDx,moveDz);
+      if(now>(bot.nextThink||0)){
+        bot.nextThink=now+850+Math.random()*900;
+        bot.pathBias=Math.random()<.5?-1:1;
+      }
+      // Бот сам выбирает направление обхода: проверяет несколько углов,
+      // избегает стен и союзников, но продолжает двигаться к выбранному врагу.
+      const bias=bot.pathBias||1;
+      const offsets=[0,bias*.42,-bias*.42,bias*.88,-bias*.88,bias*1.35,-bias*1.35,bias*2.05,-bias*2.05,bias*2.7,-bias*2.7,Math.PI];
+      let best=null,bestScore=Infinity;
+      for(const offset of offsets){
+        const angle=baseAngle+offset;
+        const vx=Math.sin(angle),vz=Math.cos(angle);
+        const nx=pos.x+vx*step,nz=pos.z+vz*step;
+        if(collides(nx,nz,.38))continue;
+        let crowdPenalty=0,blocked=false;
+        for(const other of living){
+          if(other===bot||!other.alive)continue;
+          const od=Math.hypot(nx-other.root.position.x,nz-other.root.position.z);
+          const current=Math.hypot(pos.x-other.root.position.x,pos.z-other.root.position.z);
+          if(od<1.02&&(current>=1.02||od<current-.005)){blocked=true;break;}
+          if(od<1.35)crowdPenalty+=(1.35-od)*1.8;
+        }
+        if(blocked)continue;
+        const remaining=Math.hypot(waypoint.x-nx,waypoint.z-nz);
+        const score=remaining+Math.abs(offset)*.38+crowdPenalty+Math.random()*.035;
+        if(score<bestScore){bestScore=score;best=[nx,nz];}
+      }
+      if(best){pos.x=best[0];pos.z=best[1];}
+      else{
+        bot.path=[];bot.pathAt=0;bot.pathBias=-(bot.pathBias||1);
+        const angle=baseAngle+(bot.pathBias||1)*Math.PI/2;
+        const nx=pos.x+Math.sin(angle)*step,nz=pos.z+Math.cos(angle)*step;
+        const teammateClear=living.every(other=>other===bot||!other.alive||Math.hypot(nx-other.root.position.x,nz-other.root.position.z)>=1.02);
+        if(!collides(nx,nz,.42)&&teammateClear)pos.set(nx,0,nz);
+      }
+      const moved=Math.hypot(pos.x-bot.lastX,pos.z-bot.lastZ);
+      if(moved<.025)bot.stuckTime=(bot.stuckTime||0)+dt;else bot.stuckTime=0;
+      bot.lastX=pos.x;bot.lastZ=pos.z;
+      if(bot.stuckTime>.72){bot.path=[];bot.pathAt=0;bot.pathCursor=0;bot.pathBias=-(bot.pathBias||1);bot.stuckTime=0;bot.nextThink=0;}
+    }else if(hasSight&&now>bot.nextShot){
+      bot.nextShot=now+(bot.team==='blue'?520:560)+Math.random()*260;
+      const hitChance=Math.max(.24,Math.min(.72,.76-d*.012));
+      const hit=Math.random()<hitChance;
+      const missSpread=hit?0:Math.max(.7,d*.075);
+      const tracerEnd=aim.clone();
+      if(!hit){
+        tracerEnd.x+=(Math.random()-.5)*missSpread*2;
+        tracerEnd.y+=(Math.random()-.5)*missSpread*.65;
+        tracerEnd.z+=(Math.random()-.5)*missSpread*2;
+      }
+      spawnTracer(muzzle,tracerEnd,bot.team==='blue'?0x62c8ff:0xff694f);
+      playSound('gunshot_ak',.22);
+      if(hit&&target.isPlayer&&bot.team===enemyTeam)damagePlayer(GAME_DAMAGE);
+      else if(hit&&target.bot&&target.bot.alive){
+        target.bot.hp=Math.max(0,target.bot.hp-GAME_DAMAGE);
+        if(target.bot.hp<=0){
+          target.bot.alive=false;scene.remove(target.bot.root);target.bot.nextRespawn=Infinity;
+          addKillFeed(bot.team==='blue'?'СОЮЗНИК':'ПРОТИВНИК',bot.weaponName);
+        }
+      }
+    }
+  }
+  // A dead player spectates a surviving CT teammate until the round is decided.
+  if(spectatorMode){
+    if(!spectatorBot||!spectatorBot.alive)spectatorBot=bots.find(b=>b.alive&&b.team===playerTeam)||null;
+    if(spectatorBot){
+      const p=spectatorBot.root.position, a=spectatorBot.root.rotation.y;
+      camera.position.set(p.x-Math.sin(a)*3.2,2.25,p.z-Math.cos(a)*3.2);
+      camera.lookAt(p.x,1.35,p.z);
+    }
+  }
+  const alliesAlive=bots.some(b=>b.alive&&b.team===playerTeam);
+  const enemiesAlive=bots.some(b=>b.alive&&b.team===enemyTeam);
+  if(!enemiesAlive)endRound(true);
+  else if(!alliesAlive&&!playerAlive)endRound(false);
+}
+let previous=performance.now(),hudClock=0;
+function animate(now){
+  requestAnimationFrame(animate);
+  const dt=Math.min((now-previous)/1000,.04);previous=now;
+  if(pauseMenuOpen){renderer.render(scene,camera);return;}
+  updateOnlinePlayers(dt,now);
+  onlineStateClock+=dt;
+  if(onlineStateClock>=.08){
+    onlineStateClock=0;
+    if(matchActive&&!matchEnded&&playerAlive&&!aimLabActive){
+      window.fableOnlineSend?.({type:'state',x:camera.position.x,y:camera.position.y,z:camera.position.z,yaw:camera.rotation.y,pitch:camera.rotation.x,moving:move.forward||move.back||move.left||move.right,eyeHeight:move.crouch?1.12:1.7,crouching:move.crouch,grounded,weapon,health,armor,ammo,reserve,alive:playerAlive});
+    }
+  }
+  if(matchActive&&roundFreezeSeconds>0){
+    roundFreezeSeconds=Math.max(0,roundFreezeSeconds-dt);
+    buySeconds=Math.max(0,buySeconds-dt);
+    if(buyMenuOpen)$('#buyTimer').textContent=formatTime(buySeconds);
+    if(roundFreezeSeconds===0){notify('БОЙ НАЧАЛСЯ');}
+  }else if(matchActive&&buySeconds>0){buySeconds=Math.max(0,buySeconds-dt);if(buyMenuOpen)$('#buyTimer').textContent=formatTime(buySeconds);}
+  if(matchActive&&buySeconds<=0&&buyMenuOpen){closeBuyMenu();notify('ВРЕМЯ ПОКУПКИ ЗАКОНЧИЛОСЬ');}
+  if(aimLabActive&&matchActive&&!matchEnded)updateAimLabTargets(now);
+  if(!spawnEditorActive&&(controls.isLocked||touchControlsActive)&&matchActive&&!matchEnded&&roundFreezeSeconds<=0){
+    const forward=Number(move.forward)-Number(move.back),side=Number(move.right)-Number(move.left);
+    const movingInput=forward!==0||side!==0;
+    const targetMoveBlend=playerAlive&&movingInput?1:0;
+    playerMoveBlend+=(targetMoveBlend-playerMoveBlend)*Math.min(1,dt*(targetMoveBlend?10:7));
+    const speed=(move.crouch?3.1:(move.shift?7.8:5.2))*dt;
+    const len=Math.hypot(forward,side)||1;
+    if(playerAlive){
+      const oldX=camera.position.x,oldZ=camera.position.z;
+      const moving=movingInput;
+      setLoop('footsteps',moving,.32);
+      if(forward)controls.moveForward(forward/len*speed);
+      if(side)controls.moveRight(side/len*speed);
+      if(collides(camera.position.x,oldZ))camera.position.x=oldX;
+      if(collides(camera.position.x,camera.position.z))camera.position.z=oldZ;
+      velocityY-=16*dt;camera.position.y+=velocityY*dt;
+      const floorEye=((selectedMap==='custom'||selectedMap==='dust2')||selectedMap==='dust2'?customMapGroundY(camera.position.x,camera.position.z):0)+(move.crouch?1.12:1.7);
+      if(camera.position.y<floorEye){camera.position.y=floorEye;velocityY=0;grounded=true;}
+      if(grounded)camera.position.y+=(floorEye-camera.position.y)*Math.min(1,dt*16);
+      if(grounded&&moving)playerWalkPhase+=dt*(move.shift?13:move.crouch?6:9);
+      playerStrafeLean+=(side*.035-playerStrafeLean)*Math.min(1,dt*8);
+    }
+    if((mouseFireHeld||touchFireHeld)&&playerAlive)shoot();
+    if(!playerAlive||(!forward&&!side))setLoop('footsteps',false);
+    if(!aimLabActive)updateBots(dt,now);matchSeconds-=dt;
+    if(matchSeconds<=0){if(aimLabActive){matchSeconds=3600;}else if(isOnlineMatch){if(window.fableOnlineIsHost&&!onlineTimeoutSent){onlineTimeoutSent=true;window.fableOnlineSend?.({type:'round_timeout'});}}else endRound(bots.filter(b=>b.alive&&b.team===playerTeam).length+(playerAlive?1:0)>bots.filter(b=>b.alive&&b.team===enemyTeam).length);}
+    // Weapon sway is cosmetic; the camera is never rotated by the firing animation.
+    recoilKick=Math.max(0,recoilKick-dt*(weapon===1?1.15:1.7));
+    recoilSide*=Math.max(0,1-dt*9);recoilRoll*=Math.max(0,1-dt*10);
+    cameraRecoil=Math.max(0,cameraRecoil-dt*.055);shotBloom=Math.max(0,shotBloom-dt*.012);
+    const recoilDelta=cameraRecoil-appliedCameraRecoil;
+    camera.rotation.x=clamp(camera.rotation.x+recoilDelta,-1.35,1.35);appliedCameraRecoil=cameraRecoil;
+    const walkWave=Math.sin(playerWalkPhase),walkDouble=Math.sin(playerWalkPhase*2);
+    const moveBob=playerMoveBlend*(move.crouch ? .012 : .026);
+    const jumpOffset=grounded?0:clamp((camera.position.y-(move.crouch?1.12:1.7))*.035,-.035,.045);
+    gun.position.y=-.12+walkDouble*moveBob*.55+Math.sin(now*.004)*.002-recoilKick*.62-jumpOffset;
+    gun.position.z=recoilKick*.9+Math.abs(walkWave)*playerMoveBlend*.025;
+    gun.position.x=.1+walkWave*moveBob*.45+recoilSide;
+    gun.rotation.x=-recoilKick*1.35+walkDouble*playerMoveBlend*.018;
+    gun.rotation.y=walkWave*playerMoveBlend*.018;
+    gun.rotation.z=recoilRoll-playerStrafeLean*.42+walkWave*playerMoveBlend*.012;
+    arms.position.set(playerStrafeLean*.18,move.crouch?-.10:0,Math.abs(walkWave)*playerMoveBlend*.018);
+    arms.rotation.set(walkDouble*playerMoveBlend*.012,-playerStrafeLean*.18,playerStrafeLean*.65+walkWave*playerMoveBlend*.012);
+    if(inspectTimer>0){
+      inspectTimer=Math.max(0,inspectTimer-dt);
+      const p=1-inspectTimer/1.15;
+      const wave=Math.sin(Math.PI*p);
+      if(weapon===3){
+        knife.rotation.y=wave*.72;
+        knife.rotation.x=-wave*.38;
+        knife.position.y=wave*.12;
+      }else{
+        gun.rotation.y=wave*.62;
+        gun.rotation.x+=wave*.18;
+        gun.rotation.z+=wave*.12;
+        gun.position.x+=wave*.22;
+        gun.position.y+=wave*.10;
+        gun.position.z-=wave*.18;
+      }
+    }else{
+      knife.rotation.set(0,0,0);
+      knife.position.y=0;
+      gun.rotation.y=0;
+    }
+    hudClock+=dt;if(hudClock>.25){hudClock=0;$('#timer').textContent=formatTime(matchSeconds);}
+  }
+  renderer.render(scene,camera);
+}
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();if(renderer.domElement.parentElement===menuCharacterStage)sizeMenuCharacterView();else{renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio||1,touchControlsActive?1:1.25));}});
+hudUpdate();requestAnimationFrame(animate);
+
+
+function purchaseItem(item){
+  if(!buyMenuOpen||!matchActive||item.disabled||buySeconds<=0){
+    $('#buyMessage').textContent='Покупка сейчас недоступна';return;
+  }
+  if(money<item.price){
+    $('#buyMessage').textContent='Не хватает $'+(item.price-money)+' для покупки';return;
+  }
+  if(item.action==='armor'){armor=100;hasHelmet=false;}
+  else if(item.action==='helmet'){armor=100;hasHelmet=true;}
+  else if(item.action==='ak'){
+    ownedWeapons.add(1);persistOwnedWeapons();ammoPools[1]={ammo:30,reserve:90};setWeapon(1);
+  }
+  else if(item.action==='usp'){
+    ownedWeapons.add(2);persistOwnedWeapons();ammoPools[2]={ammo:12,reserve:36};setWeapon(2);
+  }
+  else if(item.action.startsWith('weapon_')){
+    const id=Number(item.action.slice(7)),def=weaponDefs[id];
+    if(!def){ $('#buyMessage').textContent='Оружие пока недоступно';return; }
+    ownedWeapons.add(id);persistOwnedWeapons();ammoPools[id]={ammo:def.mag,reserve:def.reserve};setWeapon(id);
+  }
+  else if(item.action==='ammo'){
+    const pool=ammoPools[weapon],def=weaponDefs[weapon];
+    if(!pool||!def||weapon===3){$('#buyMessage').textContent='Для этого предмета нет боезапаса';return;}
+    if(pool.reserve>=def.reserve){$('#buyMessage').textContent='Запас патронов уже полный';return;}
+    pool.reserve=def.reserve;reserve=pool.reserve;ammo=pool.ammo;
+  }
+  else if(item.action==='medkit'){if(health>=100){$('#buyMessage').textContent='Здоровье уже полное';return;}health=Math.min(100,health+50);}
+  else {$('#buyMessage').textContent='Этот предмет пока не добавлен в игру';return;}
+  addMoney(-item.price);playSound('weapon_buy',.65);
+  $('#buyMessage').textContent='КУПЛЕНО: '+item.name;
+  hudUpdate();renderBuyMenu();
+}
+function openBuyMenu(){
+  if(!matchActive||matchEnded||buySeconds<=0||!playerAlive||buyMenuOpen)return;
+  buyMenuOpen=true;buyMenu.classList.add('open');buyMenu.setAttribute('aria-hidden','false');
+  renderBuyMenu();controls.unlock();menu.style.display='none';hud.style.display='block';
+}
+function closeBuyMenu(){
+  if(!buyMenuOpen)return;
+  buyMenuOpen=false;buyMenu.classList.remove('open');buyMenu.setAttribute('aria-hidden','true');
+  if(matchActive&&!matchEnded&&playerAlive)controls.lock();
+}
+document.querySelector('#buyClose').addEventListener('click',closeBuyMenu);
+document.querySelector('#buyShortcut').addEventListener('click',openBuyMenu);
+document.addEventListener('click',event=>{if(event.target.closest('button'))playSound('menu_click',.3);});
+document.querySelectorAll('.buy-tabs button').forEach(button=>button.addEventListener('click',()=>{
+  buyTab=button.dataset.tab;document.querySelectorAll('.buy-tabs button').forEach(b=>b.classList.toggle('active',b===button));selectedBuyItem=null;renderBuyMenu();
+}));
+document.querySelector('#buyPurchase').addEventListener('click',()=>{if(selectedBuyItem)purchaseItem(selectedBuyItem);});
++(base+ctBonus));}
+function applyBombReward(kind){const amount=kind==='plant'||kind==='defuse'?300:0;if(amount){addMoney(amount);hudUpdate();notify((kind==='plant'?'УСТАНОВКА БОМБЫ':'РАЗМИНИРОВАНИЕ')+' · +
+let velocityY=0, grounded=true, lastShot=0, playerInvulnerableUntil=0;
+let playerMoveBlend=0,playerWalkPhase=0,playerStrafeLean=0;
+let playerAlive=true, spectatorMode=false, spectatorBot=null;
+const move={forward:false,back:false,left:false,right:false,shift:false,crouch:false};
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+let toastTimer=0;
+function notify(s){toast.textContent=s;clearTimeout(toastTimer);toastTimer=setTimeout(()=>toast.textContent='',1800);}
+function addKillFeed(killerName,weaponName){const feed=$('#killFeed');if(!feed)return;const row=document.createElement('div');row.className='kill-row';const killer=document.createElement('b');killer.textContent=killerName;const icon=document.createElement('span');icon.className='kill-weapon';icon.textContent=weaponName==='USP-S'?'◆':'▰';const victim=document.createElement('span');victim.textContent='БОТ';row.append(killer,icon,victim);feed.prepend(row);while(feed.children.length>5)feed.lastElementChild.remove();setTimeout(()=>{row.classList.add('fade');setTimeout(()=>row.remove(),500);},5000);}
+function hudUpdate(){
+  $('#health').textContent=Math.round(health); $('#armor').textContent=Math.round(armor); $('#kills').textContent=aimLabActive?aimLabHits:kills; $('#deaths').textContent=aimLabActive?Math.max(0,aimLabShots-aimLabHits):deaths;
+  $('#ammo').textContent=aimLabActive?'∞':weapon===3?'∞':ammo+' / '+reserve;
+  $('#weaponName').textContent=weaponDefs[weapon].name;
+  $('#timer').textContent=formatTime(matchSeconds);
+  $('#score').textContent=aimLabActive?'AIM LAB':roundsBlue+' : '+roundsRed;$('#round').textContent=aimLabActive?'ТРЕНИРОВКА': 'РАУНД '+roundNumber+' / 24';
+}
+function formatTime(s){const n=Math.max(0,Math.ceil(s));return String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0');}
+const buyItems={
+ gear:[{name:'Бронежилет',price:650,icon:'▰',action:'armor'},{name:'Бронежилет + шлем',price:1000,icon:'⬟',action:'helmet'},{name:'Аптечка',price:500,icon:'+',action:'medkit'}],
+ pistols:[{name:'USP-S',price:200,icon:'◀',action:'usp'},{name:'Glock-18',price:200,icon:'◀',action:'weapon_4'},{name:'Desert Eagle',price:700,icon:'◀',action:'weapon_5'},{name:'Боезапас',price:150,icon:'▤',action:'ammo'}],
+ smg:[{name:'UMP-45',price:1200,icon:'▰',action:'weapon_6'},{name:'MP7',price:1500,icon:'▰',action:'weapon_9'},{name:'P90',price:2350,icon:'▰',action:'weapon_10'}],
+ rifles:[{name:'AK-47',price:2700,icon:'━',action:'ak'},{name:'M4A1-S',price:2900,icon:'━',action:'weapon_7'},{name:'AWP',price:4750,icon:'━',action:'weapon_8'}],
+ grenades:[{name:'Светошумовая граната',price:200,icon:'●',disabled:true},{name:'Дымовая граната',price:300,icon:'●',disabled:true},{name:'Осколочная граната',price:300,icon:'●',disabled:true}]
+};
+const buyMenu=document.querySelector('#buyMenu'),buyGrid=document.querySelector('#buyGrid');
+let buyTab='pistols';
+const shopShapes={
+  'AK-47':'<path d="M12 30h18l7-5h35l9 5h20v7H79l-9 5H42l-8-5H12z"/><path d="M45 42l8 0 4 17-8 0zM75 26l18-3 3 4-17 4z"/>',
+  'M4A1-S':'<path d="M10 31h22l8-5h35l8 5h18v7H79l-7 5H42l-8-5H10z"/><path d="M44 42h9l3 15h-9zM83 28h19v5H83z"/>',
+  'AWP':'<path d="M7 31h25l8-5h43l8 5h13v6H88l-8 5H42l-8-5H7z"/><path d="M45 42h8l4 14h-9zM48 22h28v5H48z"/>',
+  'UMP-45':'<path d="M15 30h18l7-5h28l8 5h18v8H77l-7 5H41l-8-5H15z"/><path d="M45 42h9l3 14h-9z"/>',
+  'MP7':'<path d="M17 29h20l6-5h27l8 5h15v8H77l-7 5H43l-7-5H17z"/><path d="M47 42h8l3 13h-9z"/>',
+  'P90':'<path d="M15 26h70l8 7-8 11H25l-10-7z"/><path d="M45 43h10l4 13H48z"/>',
+  'USP-S':'<path d="M27 29h34l8 4h13v7H69l-8 4H36l-9-5z"/><path d="M40 43h12l3 16H43zM80 31h18v6H80z"/>',
+  'Glock-18':'<path d="M28 29h38l8 5h12v7H71l-8 4H37l-9-5z"/><path d="M41 43h12l3 15H44z"/>',
+  'Desert Eagle':'<path d="M24 27h48l10 7h12v8H76l-8 4H34l-10-6z"/><path d="M42 44h13l4 15H45z"/>'
+};
+let selectedBuyItem=null;
+const buyDescriptions={
+  'USP-S':'Точный стартовый пистолет с глушителем. Подходит для аккуратной стрельбы.','Боезапас':'Пополняет запас патронов для выбранного оружия.','Аптечка':'Восстанавливает здоровье, но не выше 100.',
+  'AK-47':'Мощная автоматическая винтовка. Основное оружие стороны Т.',
+  'Бронежилет':'Защита корпуса от входящего урона.',
+  'Бронежилет + шлем':'Полный комплект защиты головы и корпуса.',
+  'Glock-18':'Стартовый пистолет стороны Т.',
+  'M4A1-S':'Винтовка стороны КТ с глушителем.',
+  'Desert Eagle':'Тяжёлый пистолет с высоким уроном.',
+  'AWP':'Снайперская винтовка для дальних дистанций.'
+};
+function updateBuyPreview(item){
+  selectedBuyItem=item;
+  const shape=shopShapes[item?.name]||'<circle cx="60" cy="36" r="13"/>';
+  $('#buyPreviewSvg').innerHTML='<svg viewBox="0 0 120 70" role="img" aria-label="Изображение '+(item?.name||'предмета')+'"><g fill="currentColor" stroke="#101719" stroke-width="1.5" stroke-linejoin="round">'+shape+'</g></svg>';
+  $('#buyPreviewName').textContent=item?.name||'ВЫБЕРИ ПРЕДМЕТ';
+  $('#buyPreviewCategory').textContent=buyTab==='gear'?'СНАРЯЖЕНИЕ':buyTab==='pistols'?'ПИСТОЛЕТ':buyTab==='rifles'?'ВИНТОВКА':buyTab==='smg'?'ПИСТОЛЕТ-ПУЛЕМЁТ':'ГРАНАТА';
+  $('#buyPreviewType').textContent=item?.disabled?'СКОРО В ИГРЕ':item?.action?'ДОСТУПНО ДЛЯ ПОКУПКИ':'ПРЕДМЕТ';
+  $('#buyPreviewDesc').textContent=buyDescriptions[item?.name]||'Предмет экипировки для матча.';
+  $('#buyPreviewPrice').textContent='$'+(item?.price??0);
+  const stats={
+    'AK-47':['34','30 / 90','ДАЛЬНЯЯ'],'USP-S':['42','12 / 36','СРЕДНЯЯ'],
+    'Glock-18':['25','20 / 120','СРЕДНЯЯ'],'Desert Eagle':['62','7 / 35','ДАЛЬНЯЯ'],
+    'UMP-45':['29','25 / 100','СРЕДНЯЯ'],'MP7':['27','30 / 120','СРЕДНЯЯ'],
+    'P90':['24','50 / 100','СРЕДНЯЯ'],'M4A1-S':['31','25 / 75','ДАЛЬНЯЯ'],
+    'AWP':['90','5 / 30','ДАЛЬНЯЯ'],'Боезапас':['—','ПОПОЛНЕНИЕ','—'],'Аптечка':['+50','—','—']
+  };
+  const stat=stats[item?.name]||['—','—','—'];
+  $('#buyStatDamage').textContent=stat[0];$('#buyStatAmmo').textContent=stat[1];$('#buyStatRange').textContent=stat[2];
+  const purchase=$('#buyPurchase');
+  const activeDef=weaponDefs[weapon];
+  const alreadyFull=(item?.action==='ammo'&&!!ammoPools[weapon]&&!!activeDef&&ammoPools[weapon].reserve>=activeDef.reserve)||(item?.action==='medkit'&&health>=100);
+  purchase.disabled=!item||!!item.disabled||!item.action||money<item.price||buySeconds<=0||alreadyFull;
+  purchase.innerHTML=purchase.disabled?'НЕДОСТУПНО <span>—</span>':'КУПИТЬ <span>↗</span>';
+  document.querySelectorAll('.buy-card').forEach(card=>card.classList.toggle('selected',Number(card.dataset.index)===((buyItems[buyTab]||[]).indexOf(item))));
+}
+function renderBuyMenu(){
+  $('#buyMoney').textContent='$'+money;
+  $('#buyTimer').textContent=formatTime(buySeconds);
+  $('#buyTeamLabel').textContent='СТОРОНА · '+(playerTeam==='blue'?'КТ':'Т');
+  buyGrid.innerHTML='';
+  const items=buyItems[buyTab]||[];
+  items.forEach((item,index)=>{
+    const card=document.createElement('button');
+    const unaffordable=money<item.price;
+    card.className='buy-card';
+    card.dataset.index=String(index);
+    card.disabled=false;
+    card.classList.toggle('coming-soon',!!item.disabled);
+    card.classList.toggle('unaffordable',!item.disabled&&unaffordable);
+    card.setAttribute('aria-label',item.name+' — $'+item.price);
+    const shape=shopShapes[item.name]||'<circle cx="60" cy="36" r="13"/>';
+    card.innerHTML='<span class="slot">'+String(index+1).padStart(2,'0')+'</span><span class="item-name"></span><span class="shop-preview"><svg viewBox="0 0 120 70" role="img" aria-label="Миниатюра"><g fill="currentColor" stroke="#111820" stroke-width="1.5" stroke-linejoin="round">'+shape+'</g></svg></span><span class="price"></span>';
+    card.querySelector('.item-name').textContent=item.name;
+    card.querySelector('.price').textContent='$'+item.price+(unaffordable?' · НЕ ХВАТАЕТ':'');
+    card.addEventListener('click',()=>updateBuyPreview(item));
+    buyGrid.appendChild(card);
+  });
+  const current=items.includes(selectedBuyItem)?selectedBuyItem:(items.find(item=>!item.disabled&&item.action)||items[0]);
+  updateBuyPreview(current||null);
+}
+function saveActiveWeaponAmmo(){
+  if(weapon===3)return;
+  if(!ammoPools[weapon])ammoPools[weapon]={ammo:ammo,reserve:reserve};
+  ammoPools[weapon].ammo=ammo;
+  ammoPools[weapon].reserve=reserve;
+}
+function syncWeaponModels(){
+  akModel.visible=weapon===1;
+  uspModel.visible=weapon===2;
+  for(const [id,model] of Object.entries(extraWeaponModels))model.visible=weapon===Number(id);
+  gun.visible=playerAlive&&weapon!==3;
+  arms.visible=playerAlive;
+  knife.visible=playerAlive&&weapon===3;
+}
+function setWeapon(n){
+  n=Number(n);
+  if(!weaponDefs[n])return;
+  // Switching slots never removes a purchased weapon or grants ownership.
+  if(!aimLabActive&&n!==3&&!ownedWeapons.has(n)){
+    notify('СНАЧАЛА КУПИ ОРУЖИЕ В МАГАЗИНЕ · B');
+    return;
+  }
+  if(weapon!==n&&matchActive)playSound(n===2?'draw_usp':'weapon_switch',.45);
+  saveActiveWeaponAmmo();
+  weapon=n;reloading=false;reloadToken++;if(n!==8)setAwpScope(false);
+  if(n!==3){
+    const def=weaponDefs[n];
+    if(!ammoPools[n])ammoPools[n]={ammo:def.mag,reserve:def.reserve};
+    ammo=ammoPools[n].ammo;
+    reserve=ammoPools[n].reserve;
+  }else{
+    ammo=0;reserve=0;
+  }
+  syncWeaponModels();
+  if(!aimLabActive)window.fableOnlineSend?.({type:'action',action:'weapon',weapon:n});
+  hudUpdate();
+}
+function reload(){
+  const def=weaponDefs[weapon];
+  if(weapon===3||reloading||ammo>=def.mag||reserve<=0||!matchActive)return;
+  reloading=true;const token=++reloadToken;window.fableOnlineSend?.({type:'action',action:'reload',weapon});notify('ПЕРЕЗАРЯДКА');
+  const reloadSounds={1:'reload_ak',4:'reload_glock',5:'reload_deagle',6:'reload_ump45',7:'reload_m4a1s',10:'reload_p90'};
+  const reloadSound=reloadSounds[weapon];
+  if(reloadSound)playSound(reloadSound,.75);
+  setTimeout(()=>{
+    if(token!==reloadToken)return;
+    const count=Math.min(def.mag-ammo,reserve);ammo+=count;reserve-=count;saveActiveWeaponAmmo();reloading=false;hudUpdate();
+  },def.reload);
+}
+function collides(x,z,r=.38){
+  const mapScale=selectedMap==='sandstone'?.78:1;
+  const boundX=selectedMap==='urban'?47.2:38.2*mapScale,boundZ=selectedMap==='urban'?47.2:37.2*mapScale;
+  const minX=-boundX,maxX=boundX,minZ=-boundZ,maxZ=boundZ;
+  if(x<minX+r||x>maxX-r||z<minZ+r||z>maxZ-r)return true;
+  return solids.some(s=>x+r>s.minX&&x-r<s.maxX&&z+r>s.minZ&&z-r<s.maxZ);
+}
+function findBotPath(sx,sz,tx,tz){
+  const cell=1.6,min=-48,count=60,total=count*count;
+  const index=(x,z)=>z*count+x;
+  const coord=(v)=>min+(v+.5)*cell;
+  const sxg=Math.max(0,Math.min(count-1,Math.floor((sx-min)/cell)));
+  const szg=Math.max(0,Math.min(count-1,Math.floor((sz-min)/cell)));
+  const start=index(sxg,szg),parent=new Int32Array(total);parent.fill(-2);
+  const queue=new Int32Array(total);let head=0,tail=0,goal=-1;
+  queue[tail++]=start;parent[start]=-1;
+  const dirs=[[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[1,-1],[-1,1],[1,1]];
+  while(head<tail){
+    const cur=queue[head++],cx=cur%count,cz=Math.floor(cur/count),wx=coord(cx),wz=coord(cz);
+    if(Math.hypot(wx-tx,wz-tz)<=2.35){goal=cur;break;}
+    for(const [ox,oz] of dirs){
+      const nx=cx+ox,nz=cz+oz;if(nx<0||nz<0||nx>=count||nz>=count)continue;
+      const ni=index(nx,nz);if(parent[ni]!==-2)continue;
+      const px=coord(nx),pz=coord(nz);
+      if(collides(px,pz,.43))continue;
+      if(ox&&oz&&(collides(coord(cx+ox),wz,.43)||collides(wx,coord(cz+oz),.43)))continue;
+      parent[ni]=cur;queue[tail++]=ni;
+    }
+  }
+  if(goal<0)return [];
+  const route=[];for(let at=goal;at!==start&&at>=0;at=parent[at])route.push({x:coord(at%count),z:coord(Math.floor(at/count))});
+  route.reverse();return route;
+}
+function respawnPlayer(){
+  const occupied=bots.filter(b=>b.alive&&b.team===playerTeam).map(b=>({x:b.root.position.x,z:b.root.position.z}));
+  const p=chooseSpawn(playerTeam,null,occupied);camera.position.set(p[0],playerSpawnY(p[0],p[1]),p[1]);velocityY=0;grounded=true;health=100;armor=0;
+  playerInvulnerableUntil=performance.now()+2200;hudUpdate();notify('ВОЗРОЖДЕНИЕ');
+}
+function damagePlayer(amount,killerId=null){
+  if(!playerAlive||performance.now()<playerInvulnerableUntil||!matchActive)return;
+  playSound('player_hit',.65);
+  const absorbed=Math.min(armor,amount*.65);
+  armor=Math.round(Math.max(0,armor-absorbed));
+  health=Math.round(Math.max(0,health-(amount-absorbed)));hudUpdate();
+  if(health===0){
+    deaths++;playerAlive=false;spectatorMode=true;
+    playSound('player_death',.55);
+    gun.visible=false;arms.visible=false;knife.visible=false;
+    spectatorBot=bots.find(b=>b.alive&&b.team===playerTeam)||null;
+    notify('ВЫ УБИТЫ — РЕЖИМ НАБЛЮДАТЕЛЯ');
+    window.fableOnlineSend?.({type:'death',killerId});
+    hudUpdate();
+  }
+}
+function killBot(bot){
+  if(!bot.alive)return;bot.alive=false;scene.remove(bot.root);kills++;money+=300;hudUpdate();
+  notify('УБИЙСТВО · +$300');
+  addKillFeed('ВЫ',weaponDefs[weapon]?.name||'AK-47');
+  notify('ПРОТИВНИК УСТРАНЁН');
+  bot.nextRespawn=Infinity;
+}
+function clearShot(from,to){
+  // Проверяем отрезок выстрела по реальным мировым границам всех твёрдых
+  // объектов карты. Box3 учитывает масштаб mapRoot и не зависит от Raycaster.
+  const delta=new THREE.Vector3().subVectors(to,from);
+  const distance=delta.length();
+  if(distance<0.05)return true;
+  const ray=new THREE.Ray(from,delta.multiplyScalar(1/distance));
+  const box=new THREE.Box3();
+  const hitPoint=new THREE.Vector3();
+  for(const solid of solids){
+    const mesh=solid.mesh;
+    mesh.updateWorldMatrix(true,false);
+    box.setFromObject(mesh);
+    if(!box.isEmpty()&&ray.intersectBox(box,hitPoint)){
+      const hitDistance=from.distanceTo(hitPoint);
+      // Не считаем касание самой цели/последних сантиметров препятствием.
+      if(hitDistance>0.08&&hitDistance<distance-0.18)return false;
+    }
+  }
+  return true;
+}
+function shoot(){
+  if((!controls.isLocked&&!touchControlsActive)||!matchActive||matchEnded||!playerAlive||roundFreezeSeconds>0)return;
+  if(aimLabActive){aimLabShoot();return;}
+  const now=performance.now(),def=weaponDefs[weapon];
+  if(now-lastShot<def.delay||reloading)return;
+  lastShot=now;
+  window.fableOnlineSend?.({type:'action',action:'fire'});
+  if(weapon!==3){
+    const rifle=[1,6,7,9,10].includes(weapon),sniper=weapon===8,heavy=weapon===5;
+    recoilKick=Math.min(recoilKick+(sniper?.11:rifle?.075:heavy?.085:.035),.30);
+    recoilSide+=(Math.random()-.5)*(rifle?.035:heavy?.028:.014);
+    recoilRoll+=(Math.random()-.5)*.018;
+    cameraRecoil=Math.min(cameraRecoil+(sniper?.028:rifle?.014:heavy?.018:.006),.16);
+    shotBloom=Math.min(shotBloom+(sniper?.0004:rifle?.0032:heavy?.004:.0012),.025);
+  }
+  if(weapon===3){
+    playSound('knife_swing',.65);
+    const candidates=bots.filter(b=>b.alive&&b.team===enemyTeam);
+    const target=candidates.map(b=>({b,d:camera.position.distanceTo(b.root.position)})).filter(o=>o.d<2.7).sort((a,b)=>a.d-b.d)[0];
+    if(target){target.b.hp=Math.max(0,target.b.hp-GAME_DAMAGE);if(target.b.hp<=0)killBot(target.b);else notify('ПОПАДАНИЕ');}else notify('СЛИШКОМ ДАЛЕКО');
+    knife.rotation.x=-.8;setTimeout(()=>knife.rotation.x=0,130);return;
+  }
+  if(ammo<=0){notify('НЕТ ПАТРОНОВ — НАЖМИ R');return;}
+  const shotSounds={1:'gunshot_ak',2:'gunshot_usp',4:'gunshot_glock',5:'gunshot_deagle',6:'gunshot_ump45',7:'gunshot_m4a1s',10:'gunshot_p90'};
+  const shotSound=shotSounds[weapon];
+  if(shotSound)playSound(shotSound,.72);
+  ammo--;saveActiveWeaponAmmo();hudUpdate();
+  const airbornePenalty=grounded?0:0.03;
+  const spread=def.spread+shotBloom+airbornePenalty;
+  // Randomized shot dispersion grows during sustained fire and settles after a pause.
+  raycaster.setFromCamera(new THREE.Vector2((Math.random()-.5)*spread,(Math.random()-.5)*spread),camera);
+  raycaster.far=140;
+  const parts=[];for(const b of bots)if(b.alive)b.root.traverse(o=>{if(o.isMesh)parts.push(o);});
+  const remoteParts=[];for(const remote of remotePlayers.values())remote.root.traverse(o=>{if(o.isMesh)remoteParts.push(o);});
+  const hits=raycaster.intersectObjects([...parts,...remoteParts,...solids.map(s=>s.mesh)],false);
+  const tracerStart=raycaster.ray.origin.clone();
+  const tracerEnd=hits.length?hits[0].point.clone():tracerStart.clone().add(raycaster.ray.direction.clone().multiplyScalar(140));
+  spawnTracer(tracerStart,tracerEnd,0xffd36a);
+  if(hits.length){
+    const hit=hits[0];
+    const remoteTarget=hit.object.userData.playerId;
+    if(remoteTarget&&remoteTarget!==window.fableOnlinePlayerId){
+      const zone=hit.object===remotePlayers.get(remoteTarget)?.root.children[1]?'head':'body';
+      const damage=weapon===8?100:Math.max(1,Math.round(GAME_DAMAGE*(zone==='head'?2:1)));
+      window.fableOnlineSend?.({type:'action',action:'hit',targetId:remoteTarget,damage,weapon,zone});
+      notify('ПОПАДАНИЕ ПО ИГРОКУ');
+    }
+    const bot=bots.find(b=>b.alive&&b.root.getObjectById(hit.object.id));
+    if(bot){
+      if(bot.team===playerTeam){}
+      else {
+        const zone=hit.object.userData.hitZone||'body';
+        if(zone==='head')playSound('headshot',.32);
+        const zoneMultiplier=zone==='head'?3:zone==='legs'?.75:1;
+        // Все виды оружия используют одинаковый базовый урон; зона попадания даёт общий множитель.
+        const dealt=weapon===8?100:Math.max(1,Math.round(GAME_DAMAGE*zoneMultiplier));
+        bot.hp=Math.max(0,bot.hp-dealt);
+        if(bot.hp<=0)killBot(bot);
+      }
+    }
+  }
+  // Recoil moves the weapon model only; camera orientation remains controlled by mouse input.
+}
+async function startMatch(){
+  if((selectedMap==='custom'||selectedMap==='dust2')){
+    try{notify(selectedMap==='dust2'?'ЗАГРУЗКА CS DUST 2…':'ЗАГРУЗКА ПОЛЬЗОВАТЕЛЬСКОЙ КАРТЫ…');await loadCustomMap();}
+    catch(error){console.error(error);notify('ОШИБКА КАРТЫ: '+error.message);throw error;}
+  }
+  setLoop('menu_music',false);
+  aimLabActive=selectedMap==='aimlab';aimLabShots=0;aimLabHits=0;aimLabLastShot=0;aimLabWeaponIndex=0;
+  kills=0;deaths=0;health=100;armor=0;money=800;buySeconds=aimLabActive?0:15;roundFreezeSeconds=aimLabActive?0:6;hasHelmet=false;resetRoundAmmo(true);setWeapon(aimLabActive?1:2);playerAlive=true;spectatorMode=false;spectatorBot=null;gun.visible=!aimLabActive&&weapon!==3;arms.visible=!aimLabActive;knife.visible=!aimLabActive&&weapon===3;matchSeconds=aimLabActive?3600:100;matchEnded=false;matchActive=true;roundNumber=1;roundsBlue=0;roundsRed=0;
+  camera.rotation.order='YXZ';camera.rotation.set(0,0,0,'YXZ');recoilKick=0;recoilSide=0;recoilRoll=0;cameraRecoil=0;appliedCameraRecoil=0;shotBloom=0;
+  const p=assignRoundSpawns();camera.position.set(p[0],1.7,p[1]);hudUpdate();playSound('round_start',.8);
+  if(aimLabActive){createAimLabPanel();for(const t of aimLabTargets)resetAimLabTarget(t);notify('AIM LAB · ПОПАДАЙ ПО СВЕТЯЩИМСЯ СФЕРАМ');}else{clearAimLabPanel();notify('ЗАКУПКА · СТАРТ ЧЕРЕЗ 6 СЕКУНД');}
+  menu.style.display='none';hud.style.display='block';enterGameplay();
+}
+window.rebornStartMatch=startMatch;
+function onlineApplyRoundEnd(data){
+  if(!isOnlineMatch||!matchActive)return;
+  matchActive=false;onlineTimeoutSent=false;roundsBlue=Number(data.score?.CT)||0;roundsRed=Number(data.score?.T)||0;
+  hudUpdate();playSound('round_lose',.65);notify(data.winner?(data.winner===(playerTeam==='blue'?'CT':'T')?'РАУНД ЗА ВАМИ':'РАУНД ЗА ПРОТИВНИКОМ'):'НИЧЬЯ В РАУНДЕ');
+  if(roundsBlue>=13||roundsRed>=13){endMatch(playerTeam==='blue'?roundsBlue>roundsRed:roundsRed>roundsBlue);return;}
+  if(window.fableOnlineIsHost)setTimeout(()=>window.fableOnlineSend?.({type:'next_round'}),2300);
+}
+function onlineApplyRoundStart(data){
+  if(!isOnlineMatch)return;
+  roundNumber=Number(data.round)||roundNumber+1;roundsBlue=Number(data.score?.CT)||0;roundsRed=Number(data.score?.T)||0;
+  health=100;armor=0;buySeconds=15;roundFreezeSeconds=6;matchSeconds=100;playerAlive=true;spectatorMode=false;spectatorBot=null;onlineTimeoutSent=false;
+  resetRoundAmmo();setWeapon(weapon);gun.visible=weapon!==3;arms.visible=true;knife.visible=weapon===3;
+  const p=assignRoundSpawns();camera.position.set(p[0],1.7,p[1]);playerInvulnerableUntil=performance.now()+1800;matchActive=true;matchEnded=false;hudUpdate();enterGameplay();notify('РАУНД '+roundNumber+' · ЗАКУПКА');
+}
+window.rebornOnlineRoundEnd=onlineApplyRoundEnd;window.rebornOnlineRoundStart=onlineApplyRoundStart;
+function endRound(won){
+  if(isOnlineMatch||!matchActive||matchEnded)return;matchActive=false;
+  if(won){if(playerTeam==='blue')roundsBlue++;else roundsRed++;}else{if(playerTeam==='blue')roundsRed++;else roundsBlue++;}
+  const roundReward=won?2300:1400;money+=roundReward;
+  hudUpdate();playSound(won?'round_win':'round_lose',.8);notify((won?'РАУНД ЗА ВАМИ':'РАУНД ЗА ПРОТИВНИКОМ')+' · +$'+roundReward);
+  if(roundsBlue>=13||roundsRed>=13){endMatch(playerTeam==='blue'?roundsBlue>roundsRed:roundsRed>roundsBlue);return;}
+  roundNumber++;setTimeout(()=>{if(matchEnded)return;health=100;armor=0;buySeconds=15;roundFreezeSeconds=6;resetRoundAmmo();setWeapon(weapon);playerAlive=true;spectatorMode=false;spectatorBot=null;gun.visible=weapon!==3;arms.visible=true;knife.visible=weapon===3;kills=0;matchSeconds=100;const p=assignRoundSpawns();camera.position.set(p[0],1.7,p[1]);playerInvulnerableUntil=performance.now()+1800;matchActive=true;hudUpdate();enterGameplay();notify('ЗАКУПКА · СТАРТ ЧЕРЕЗ 6 СЕКУНД');},2200);
+}
+function endMatch(won){
+  if(matchEnded)return;matchEnded=true;matchActive=false;clearAimLabPanel();playSound(won?'round_win':'round_lose',.9);notify(won?'ПОБЕДА В МАТЧЕ':'ПОРАЖЕНИЕ');
+  setTimeout(()=>{controls.unlock();setLoop('menu_music',true,.35);menu.style.display='grid';$('#menuTitle').textContent=won?'ПОБЕДА':'МАТЧ ОКОНЧЕН';$('#menuText').textContent='Результат: '+kills+' фрагов · '+deaths+' смертей. Нажми, чтобы сыграть ещё раз.';},1200);
+}
+function openExitConfirm(){
+  if(!matchActive||matchEnded||exitConfirmOpen)return;
+  exitConfirmOpen=true;pauseMenuOpen=true;mouseFireHeld=false;touchFireHeld=false;
+  move.forward=move.back=move.left=move.right=move.shift=move.crouch=false;
+  const dialog=$('#exitConfirm');dialog.classList.add('visible');dialog.setAttribute('aria-hidden','false');
+  if(controls.isLocked)controls.unlock();
+}
+function closeExitConfirm(){
+  if(!exitConfirmOpen)return;
+  exitConfirmOpen=false;pauseMenuOpen=false;
+  const dialog=$('#exitConfirm');dialog.classList.remove('visible');dialog.setAttribute('aria-hidden','true');
+  if(matchActive&&!matchEnded&&playerAlive)enterGameplay();
+}
+function confirmExitMatch(){
+  exitConfirmOpen=false;pauseMenuOpen=false;matchActive=false;matchEnded=true;clearAimLabPanel();buyMenuOpen=false;
+  $('#exitConfirm').classList.remove('visible');$('#exitConfirm').setAttribute('aria-hidden','true');
+  $('#buyMenu').classList.remove('open');$('#buyMenu').setAttribute('aria-hidden','true');
+  controls.unlock();setLoop('menu_music',true,.35);hud.style.display='none';menu.style.display='grid';
+  $('#menuTitle').innerHTML='МАТЧ <em>ЗАВЕРШЁН</em>';
+  $('#menuText').textContent='Ты покинул матч. Нажми «Играть», чтобы начать новый.';
+  
+}
+$('#exitContinue').addEventListener('click',closeExitConfirm);
+$('#exitLeave').addEventListener('click',confirmExitMatch);
+$('#pauseSettings').addEventListener('click',()=>{
+  const modal=$('#settingsModal');
+  modal.classList.add('visible');modal.setAttribute('aria-hidden','false');
+});
+
+controls.addEventListener('lock',()=>{setLoop('menu_music',false);menu.style.display='none';hud.style.display='block';});
+controls.addEventListener('unlock',()=>{setLoop('footsteps',false);if(buyMenuOpen||exitConfirmOpen)return;if(!matchEnded&&!matchActive){leaveGameplayTouchUI();setLoop('menu_music',true,.35);menu.style.display='grid';hud.style.display='none';}});
+addEventListener('keydown',e=>{
+  if(e.code==='F6'){if(!e.repeat)toggleSpawnEditor();return;}
+  if(spawnEditorActive)return;
+  if(e.code==='KeyW')move.forward=true;if(e.code==='KeyS')move.back=true;
+  if(e.code==='KeyA')move.left=true;if(e.code==='KeyD')move.right=true;
+  if(e.code==='ShiftLeft'||e.code==='ShiftRight')move.shift=true;
+  if(e.code==='KeyC')move.crouch=true;
+  if(e.code==='Space'&&grounded&&controls.isLocked&&roundFreezeSeconds<=0){playSound('jump',.55);velocityY=6.2;grounded=false;}
+  if(e.code==='KeyB'){if(buyMenuOpen)closeBuyMenu();else openBuyMenu();return;}
+  if(e.code==='Escape'&&buyMenuOpen){e.preventDefault();closeBuyMenu();return;}
+  if(e.code==='Escape'&&matchActive&&!matchEnded){e.preventDefault();e.stopImmediatePropagation();openExitConfirm();return;}
+  if(e.code==='KeyR')reload();
+  if(e.code==='KeyF'&&controls.isLocked&&matchActive&&playerAlive&&!buyMenuOpen&&inspectTimer<=0)inspectTimer=1.15;
+  if(e.code==='Digit1')setWeapon(1);
+  if(e.code==='Digit2')setWeapon(2);if(e.code==='Digit3')setWeapon(3);
+  if(e.code==='Digit4')setWeapon(4);if(e.code==='Digit5')setWeapon(5);
+  if(e.code==='Digit6')setWeapon(6);if(e.code==='Digit7')setWeapon(7);if(e.code==='Digit8')setWeapon(8);
+  if(e.code==='Digit9')setWeapon(9);if(e.code==='Digit0')setWeapon(10);
+});
+addEventListener('keyup',e=>{
+  if(e.code==='KeyW')move.forward=false;if(e.code==='KeyS')move.back=false;
+  if(e.code==='KeyA')move.left=false;if(e.code==='KeyD')move.right=false;
+  if(e.code==='ShiftLeft'||e.code==='ShiftRight')move.shift=false;
+  if(e.code==='KeyC')move.crouch=false;
+});
+addEventListener('mousedown',e=>{
+  if(e.button===2){if(weapon===8)setAwpScope(true);return;}
+  if(e.button!==0)return;
+  mouseFireHeld=true;
+  shoot();
+});
+addEventListener('mouseup',e=>{if(e.button===0)mouseFireHeld=false;if(e.button===2)setAwpScope(false);});
+addEventListener('blur',()=>{mouseFireHeld=false;});
+document.addEventListener('pointerlockchange',()=>{if(!controls.isLocked)mouseFireHeld=false;});
+function updateBots(dt,now){
+  if(roundFreezeSeconds>0)return;
+  const living=bots.filter(b=>b.alive);
+  // Solid body separation: resolve overlap several times before AI movement.
+  const bodyGap=1.02;
+  for(let pass=0;pass<3;pass++){
+    for(let i=0;i<living.length;i++)for(let j=i+1;j<living.length;j++){
+      const a=living[i].root.position,b=living[j].root.position;
+      let dx=b.x-a.x,dz=b.z-a.z,d=Math.hypot(dx,dz);
+      if(d>=bodyGap)continue;
+      if(d<.001){dx=(i%2?1:-1);dz=(j%2?1:-1);d=Math.hypot(dx,dz);}
+      const overlap=bodyGap-d,ux=dx/d,uz=dz/d;
+      const ax=a.x-ux*overlap*.5,az=a.z-uz*overlap*.5;
+      const bx=b.x+ux*overlap*.5,bz=b.z+uz*overlap*.5;
+      const canA=!collides(ax,az,.42),canB=!collides(bx,bz,.42);
+      if(canA&&canB){a.x=ax;a.z=az;b.x=bx;b.z=bz;}
+      else if(canA){a.x-=ux*overlap;a.z-=uz*overlap;}
+      else if(canB){b.x+=ux*overlap;b.z+=uz*overlap;}
+    }
+  }
+  for(const bot of bots){
+    if(!bot.alive)continue;
+    const pos=bot.root.position;
+    let target=null,dist=Infinity;
+    if(bot.team!==playerTeam){
+      if(playerAlive){
+        target={position:camera.position,isPlayer:true};
+        dist=Math.hypot(camera.position.x-pos.x,camera.position.z-pos.z);
+      }
+      for(const ally of living){
+        if(!ally.alive||ally.team!==playerTeam)continue;
+        const d=Math.hypot(ally.root.position.x-pos.x,ally.root.position.z-pos.z);
+        if(d<dist){dist=d;target={position:ally.root.position,bot:ally};}
+      }
+    }else{
+      // CT teammates hunt only red-team bots; never treat the player as an enemy or follow target.
+      for(const enemy of living){
+        if(enemy===bot||!enemy.alive||enemy.team===bot.team)continue;
+        const d=Math.hypot(enemy.root.position.x-pos.x,enemy.root.position.z-pos.z);
+        if(d<dist){dist=d;target={position:enemy.root.position,bot:enemy};}
+      }
+    }
+    // Цель каждый кадр выбирается по ближайшему противнику; фиксированных маршрутных точек нет.
+    bot.phase+=dt*7;
+    const combatRange=40;
+    const movingBot=dist>combatRange;
+    if(bot.mixer){bot.mixer.update(dt);setTeamCharacterAnimation(bot,movingBot?'run':'idle');}
+    const stride=movingBot?Math.sin(bot.phase)*.52:0;
+    bot.legs[0].rotation.x=stride;bot.legs[1].rotation.x=-stride;
+    bot.feet[0].rotation.x=-stride*.42;bot.feet[1].rotation.x=stride*.42;
+    bot.arms[0].rotation.x=-stride*.48;bot.arms[1].rotation.x=stride*.48;
+    bot.torso.position.y=1.28+(movingBot?Math.abs(Math.sin(bot.phase*2))*.035:0);
+    bot.chest.position.y=1.42+(movingBot?Math.abs(Math.sin(bot.phase*2))*.035:0);
+    bot.head.position.y=1.88+(movingBot?Math.abs(Math.sin(bot.phase*2))*.035:0);
+    if(!target)continue;
+    const dx=target.position.x-pos.x,dz=target.position.z-pos.z,d=Math.hypot(dx,dz);
+    // Rebuild a compact grid route when needed; target motion alone does not force a full search every frame.
+    if(now>bot.pathAt||!bot.path.length||!bot.pathTarget||Math.hypot(target.position.x-bot.pathTarget.x,target.position.z-bot.pathTarget.z)>2.2){
+      bot.path=findBotPath(pos.x,pos.z,target.position.x,target.position.z);
+      bot.pathTarget={x:target.position.x,z:target.position.z};bot.pathCursor=0;bot.pathAt=now+620+(bot.index%4)*75;
+    }
+    while(bot.pathCursor<bot.path.length&&Math.hypot(bot.path[bot.pathCursor].x-pos.x,bot.path[bot.pathCursor].z-pos.z)<1.05)bot.pathCursor++;
+    const waypoint=bot.path[bot.pathCursor]||target.position;
+    const moveDx=waypoint.x-pos.x,moveDz=waypoint.z-pos.z;
+    bot.root.rotation.y=Math.atan2(dx,dz);
+    const muzzle=pos.clone().add(new THREE.Vector3(Math.sin(bot.root.rotation.y)*.48,1.55,Math.cos(bot.root.rotation.y)*.48));
+    const aim=target.position.clone?target.position.clone():new THREE.Vector3(target.position.x,1.25,target.position.z);
+    aim.y=target.isPlayer?camera.position.y:1.25;
+    const hasSight=clearShot(muzzle,aim);
+    if(d>combatRange||!hasSight){
+      const waypointDistance=Math.hypot(moveDx,moveDz);
+      const step=Math.min(4.6*dt,Math.max(.12,waypointDistance-.48));
+      const baseAngle=Math.atan2(moveDx,moveDz);
+      if(now>(bot.nextThink||0)){
+        bot.nextThink=now+850+Math.random()*900;
+        bot.pathBias=Math.random()<.5?-1:1;
+      }
+      // Бот сам выбирает направление обхода: проверяет несколько углов,
+      // избегает стен и союзников, но продолжает двигаться к выбранному врагу.
+      const bias=bot.pathBias||1;
+      const offsets=[0,bias*.42,-bias*.42,bias*.88,-bias*.88,bias*1.35,-bias*1.35,bias*2.05,-bias*2.05,bias*2.7,-bias*2.7,Math.PI];
+      let best=null,bestScore=Infinity;
+      for(const offset of offsets){
+        const angle=baseAngle+offset;
+        const vx=Math.sin(angle),vz=Math.cos(angle);
+        const nx=pos.x+vx*step,nz=pos.z+vz*step;
+        if(collides(nx,nz,.38))continue;
+        let crowdPenalty=0,blocked=false;
+        for(const other of living){
+          if(other===bot||!other.alive)continue;
+          const od=Math.hypot(nx-other.root.position.x,nz-other.root.position.z);
+          const current=Math.hypot(pos.x-other.root.position.x,pos.z-other.root.position.z);
+          if(od<1.02&&(current>=1.02||od<current-.005)){blocked=true;break;}
+          if(od<1.35)crowdPenalty+=(1.35-od)*1.8;
+        }
+        if(blocked)continue;
+        const remaining=Math.hypot(waypoint.x-nx,waypoint.z-nz);
+        const score=remaining+Math.abs(offset)*.38+crowdPenalty+Math.random()*.035;
+        if(score<bestScore){bestScore=score;best=[nx,nz];}
+      }
+      if(best){pos.x=best[0];pos.z=best[1];}
+      else{
+        bot.path=[];bot.pathAt=0;bot.pathBias=-(bot.pathBias||1);
+        const angle=baseAngle+(bot.pathBias||1)*Math.PI/2;
+        const nx=pos.x+Math.sin(angle)*step,nz=pos.z+Math.cos(angle)*step;
+        const teammateClear=living.every(other=>other===bot||!other.alive||Math.hypot(nx-other.root.position.x,nz-other.root.position.z)>=1.02);
+        if(!collides(nx,nz,.42)&&teammateClear)pos.set(nx,0,nz);
+      }
+      const moved=Math.hypot(pos.x-bot.lastX,pos.z-bot.lastZ);
+      if(moved<.025)bot.stuckTime=(bot.stuckTime||0)+dt;else bot.stuckTime=0;
+      bot.lastX=pos.x;bot.lastZ=pos.z;
+      if(bot.stuckTime>.72){bot.path=[];bot.pathAt=0;bot.pathCursor=0;bot.pathBias=-(bot.pathBias||1);bot.stuckTime=0;bot.nextThink=0;}
+    }else if(hasSight&&now>bot.nextShot){
+      bot.nextShot=now+(bot.team==='blue'?520:560)+Math.random()*260;
+      const hitChance=Math.max(.24,Math.min(.72,.76-d*.012));
+      const hit=Math.random()<hitChance;
+      const missSpread=hit?0:Math.max(.7,d*.075);
+      const tracerEnd=aim.clone();
+      if(!hit){
+        tracerEnd.x+=(Math.random()-.5)*missSpread*2;
+        tracerEnd.y+=(Math.random()-.5)*missSpread*.65;
+        tracerEnd.z+=(Math.random()-.5)*missSpread*2;
+      }
+      spawnTracer(muzzle,tracerEnd,bot.team==='blue'?0x62c8ff:0xff694f);
+      playSound('gunshot_ak',.22);
+      if(hit&&target.isPlayer&&bot.team===enemyTeam)damagePlayer(GAME_DAMAGE);
+      else if(hit&&target.bot&&target.bot.alive){
+        target.bot.hp=Math.max(0,target.bot.hp-GAME_DAMAGE);
+        if(target.bot.hp<=0){
+          target.bot.alive=false;scene.remove(target.bot.root);target.bot.nextRespawn=Infinity;
+          addKillFeed(bot.team==='blue'?'СОЮЗНИК':'ПРОТИВНИК',bot.weaponName);
+        }
+      }
+    }
+  }
+  // A dead player spectates a surviving CT teammate until the round is decided.
+  if(spectatorMode){
+    if(!spectatorBot||!spectatorBot.alive)spectatorBot=bots.find(b=>b.alive&&b.team===playerTeam)||null;
+    if(spectatorBot){
+      const p=spectatorBot.root.position, a=spectatorBot.root.rotation.y;
+      camera.position.set(p.x-Math.sin(a)*3.2,2.25,p.z-Math.cos(a)*3.2);
+      camera.lookAt(p.x,1.35,p.z);
+    }
+  }
+  const alliesAlive=bots.some(b=>b.alive&&b.team===playerTeam);
+  const enemiesAlive=bots.some(b=>b.alive&&b.team===enemyTeam);
+  if(!enemiesAlive)endRound(true);
+  else if(!alliesAlive&&!playerAlive)endRound(false);
+}
+let previous=performance.now(),hudClock=0;
+function animate(now){
+  requestAnimationFrame(animate);
+  const dt=Math.min((now-previous)/1000,.04);previous=now;
+  if(pauseMenuOpen){renderer.render(scene,camera);return;}
+  updateOnlinePlayers(dt,now);
+  onlineStateClock+=dt;
+  if(onlineStateClock>=.08){
+    onlineStateClock=0;
+    if(matchActive&&!matchEnded&&playerAlive&&!aimLabActive){
+      window.fableOnlineSend?.({type:'state',x:camera.position.x,y:camera.position.y,z:camera.position.z,yaw:camera.rotation.y,pitch:camera.rotation.x,moving:move.forward||move.back||move.left||move.right,eyeHeight:move.crouch?1.12:1.7,crouching:move.crouch,grounded,weapon,health,armor,ammo,reserve,alive:playerAlive});
+    }
+  }
+  if(matchActive&&roundFreezeSeconds>0){
+    roundFreezeSeconds=Math.max(0,roundFreezeSeconds-dt);
+    buySeconds=Math.max(0,buySeconds-dt);
+    if(buyMenuOpen)$('#buyTimer').textContent=formatTime(buySeconds);
+    if(roundFreezeSeconds===0){notify('БОЙ НАЧАЛСЯ');}
+  }else if(matchActive&&buySeconds>0){buySeconds=Math.max(0,buySeconds-dt);if(buyMenuOpen)$('#buyTimer').textContent=formatTime(buySeconds);}
+  if(matchActive&&buySeconds<=0&&buyMenuOpen){closeBuyMenu();notify('ВРЕМЯ ПОКУПКИ ЗАКОНЧИЛОСЬ');}
+  if(aimLabActive&&matchActive&&!matchEnded)updateAimLabTargets(now);
+  if(!spawnEditorActive&&(controls.isLocked||touchControlsActive)&&matchActive&&!matchEnded&&roundFreezeSeconds<=0){
+    const forward=Number(move.forward)-Number(move.back),side=Number(move.right)-Number(move.left);
+    const movingInput=forward!==0||side!==0;
+    const targetMoveBlend=playerAlive&&movingInput?1:0;
+    playerMoveBlend+=(targetMoveBlend-playerMoveBlend)*Math.min(1,dt*(targetMoveBlend?10:7));
+    const speed=(move.crouch?3.1:(move.shift?7.8:5.2))*dt;
+    const len=Math.hypot(forward,side)||1;
+    if(playerAlive){
+      const oldX=camera.position.x,oldZ=camera.position.z;
+      const moving=movingInput;
+      setLoop('footsteps',moving,.32);
+      if(forward)controls.moveForward(forward/len*speed);
+      if(side)controls.moveRight(side/len*speed);
+      if(collides(camera.position.x,oldZ))camera.position.x=oldX;
+      if(collides(camera.position.x,camera.position.z))camera.position.z=oldZ;
+      velocityY-=16*dt;camera.position.y+=velocityY*dt;
+      const floorEye=((selectedMap==='custom'||selectedMap==='dust2')||selectedMap==='dust2'?customMapGroundY(camera.position.x,camera.position.z):0)+(move.crouch?1.12:1.7);
+      if(camera.position.y<floorEye){camera.position.y=floorEye;velocityY=0;grounded=true;}
+      if(grounded)camera.position.y+=(floorEye-camera.position.y)*Math.min(1,dt*16);
+      if(grounded&&moving)playerWalkPhase+=dt*(move.shift?13:move.crouch?6:9);
+      playerStrafeLean+=(side*.035-playerStrafeLean)*Math.min(1,dt*8);
+    }
+    if((mouseFireHeld||touchFireHeld)&&playerAlive)shoot();
+    if(!playerAlive||(!forward&&!side))setLoop('footsteps',false);
+    if(!aimLabActive)updateBots(dt,now);matchSeconds-=dt;
+    if(matchSeconds<=0){if(aimLabActive){matchSeconds=3600;}else if(isOnlineMatch){if(window.fableOnlineIsHost&&!onlineTimeoutSent){onlineTimeoutSent=true;window.fableOnlineSend?.({type:'round_timeout'});}}else endRound(bots.filter(b=>b.alive&&b.team===playerTeam).length+(playerAlive?1:0)>bots.filter(b=>b.alive&&b.team===enemyTeam).length);}
+    // Weapon sway is cosmetic; the camera is never rotated by the firing animation.
+    recoilKick=Math.max(0,recoilKick-dt*(weapon===1?1.15:1.7));
+    recoilSide*=Math.max(0,1-dt*9);recoilRoll*=Math.max(0,1-dt*10);
+    cameraRecoil=Math.max(0,cameraRecoil-dt*.055);shotBloom=Math.max(0,shotBloom-dt*.012);
+    const recoilDelta=cameraRecoil-appliedCameraRecoil;
+    camera.rotation.x=clamp(camera.rotation.x+recoilDelta,-1.35,1.35);appliedCameraRecoil=cameraRecoil;
+    const walkWave=Math.sin(playerWalkPhase),walkDouble=Math.sin(playerWalkPhase*2);
+    const moveBob=playerMoveBlend*(move.crouch ? .012 : .026);
+    const jumpOffset=grounded?0:clamp((camera.position.y-(move.crouch?1.12:1.7))*.035,-.035,.045);
+    gun.position.y=-.12+walkDouble*moveBob*.55+Math.sin(now*.004)*.002-recoilKick*.62-jumpOffset;
+    gun.position.z=recoilKick*.9+Math.abs(walkWave)*playerMoveBlend*.025;
+    gun.position.x=.1+walkWave*moveBob*.45+recoilSide;
+    gun.rotation.x=-recoilKick*1.35+walkDouble*playerMoveBlend*.018;
+    gun.rotation.y=walkWave*playerMoveBlend*.018;
+    gun.rotation.z=recoilRoll-playerStrafeLean*.42+walkWave*playerMoveBlend*.012;
+    arms.position.set(playerStrafeLean*.18,move.crouch?-.10:0,Math.abs(walkWave)*playerMoveBlend*.018);
+    arms.rotation.set(walkDouble*playerMoveBlend*.012,-playerStrafeLean*.18,playerStrafeLean*.65+walkWave*playerMoveBlend*.012);
+    if(inspectTimer>0){
+      inspectTimer=Math.max(0,inspectTimer-dt);
+      const p=1-inspectTimer/1.15;
+      const wave=Math.sin(Math.PI*p);
+      if(weapon===3){
+        knife.rotation.y=wave*.72;
+        knife.rotation.x=-wave*.38;
+        knife.position.y=wave*.12;
+      }else{
+        gun.rotation.y=wave*.62;
+        gun.rotation.x+=wave*.18;
+        gun.rotation.z+=wave*.12;
+        gun.position.x+=wave*.22;
+        gun.position.y+=wave*.10;
+        gun.position.z-=wave*.18;
+      }
+    }else{
+      knife.rotation.set(0,0,0);
+      knife.position.y=0;
+      gun.rotation.y=0;
+    }
+    hudClock+=dt;if(hudClock>.25){hudClock=0;$('#timer').textContent=formatTime(matchSeconds);}
+  }
+  renderer.render(scene,camera);
+}
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();if(renderer.domElement.parentElement===menuCharacterStage)sizeMenuCharacterView();else{renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio||1,touchControlsActive?1:1.25));}});
+hudUpdate();requestAnimationFrame(animate);
+
+
+function purchaseItem(item){
+  if(!buyMenuOpen||!matchActive||item.disabled||buySeconds<=0){
+    $('#buyMessage').textContent='Покупка сейчас недоступна';return;
+  }
+  if(money<item.price){
+    $('#buyMessage').textContent='Не хватает $'+(item.price-money)+' для покупки';return;
+  }
+  if(item.action==='armor'){armor=100;hasHelmet=false;}
+  else if(item.action==='helmet'){armor=100;hasHelmet=true;}
+  else if(item.action==='ak'){
+    ownedWeapons.add(1);persistOwnedWeapons();ammoPools[1]={ammo:30,reserve:90};setWeapon(1);
+  }
+  else if(item.action==='usp'){
+    ownedWeapons.add(2);persistOwnedWeapons();ammoPools[2]={ammo:12,reserve:36};setWeapon(2);
+  }
+  else if(item.action.startsWith('weapon_')){
+    const id=Number(item.action.slice(7)),def=weaponDefs[id];
+    if(!def){ $('#buyMessage').textContent='Оружие пока недоступно';return; }
+    ownedWeapons.add(id);persistOwnedWeapons();ammoPools[id]={ammo:def.mag,reserve:def.reserve};setWeapon(id);
+  }
+  else if(item.action==='ammo'){
+    const pool=ammoPools[weapon],def=weaponDefs[weapon];
+    if(!pool||!def||weapon===3){$('#buyMessage').textContent='Для этого предмета нет боезапаса';return;}
+    if(pool.reserve>=def.reserve){$('#buyMessage').textContent='Запас патронов уже полный';return;}
+    pool.reserve=def.reserve;reserve=pool.reserve;ammo=pool.ammo;
+  }
+  else if(item.action==='medkit'){if(health>=100){$('#buyMessage').textContent='Здоровье уже полное';return;}health=Math.min(100,health+50);}
+  else {$('#buyMessage').textContent='Этот предмет пока не добавлен в игру';return;}
+  money-=item.price;playSound('weapon_buy',.65);
+  $('#buyMessage').textContent='КУПЛЕНО: '+item.name;
+  hudUpdate();renderBuyMenu();
+}
+function openBuyMenu(){
+  if(!matchActive||matchEnded||buySeconds<=0||!playerAlive||buyMenuOpen)return;
+  buyMenuOpen=true;buyMenu.classList.add('open');buyMenu.setAttribute('aria-hidden','false');
+  renderBuyMenu();controls.unlock();menu.style.display='none';hud.style.display='block';
+}
+function closeBuyMenu(){
+  if(!buyMenuOpen)return;
+  buyMenuOpen=false;buyMenu.classList.remove('open');buyMenu.setAttribute('aria-hidden','true');
+  if(matchActive&&!matchEnded&&playerAlive)controls.lock();
+}
+document.querySelector('#buyClose').addEventListener('click',closeBuyMenu);
+document.querySelector('#buyShortcut').addEventListener('click',openBuyMenu);
+document.addEventListener('click',event=>{if(event.target.closest('button'))playSound('menu_click',.3);});
+document.querySelectorAll('.buy-tabs button').forEach(button=>button.addEventListener('click',()=>{
+  buyTab=button.dataset.tab;document.querySelectorAll('.buy-tabs button').forEach(b=>b.classList.toggle('active',b===button));selectedBuyItem=null;renderBuyMenu();
+}));
+document.querySelector('#buyPurchase').addEventListener('click',()=>{if(selectedBuyItem)purchaseItem(selectedBuyItem);});
++amount);}}
+window.rebornEconomyBombPlant=()=>applyBombReward('plant');window.rebornEconomyBombDefuse=()=>applyBombReward('defuse');
+window.rebornEconomyTeamKill=()=>{addMoney(-300);hudUpdate();notify('УБИЙСТВО СОЮЗНИКА · −$300');};
+let velocityY=0, grounded=true, lastShot=0, playerInvulnerableUntil=0;
+let playerMoveBlend=0,playerWalkPhase=0,playerStrafeLean=0;
+let playerAlive=true, spectatorMode=false, spectatorBot=null;
+const move={forward:false,back:false,left:false,right:false,shift:false,crouch:false};
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+let toastTimer=0;
+function notify(s){toast.textContent=s;clearTimeout(toastTimer);toastTimer=setTimeout(()=>toast.textContent='',1800);}
+function addKillFeed(killerName,weaponName){const feed=$('#killFeed');if(!feed)return;const row=document.createElement('div');row.className='kill-row';const killer=document.createElement('b');killer.textContent=killerName;const icon=document.createElement('span');icon.className='kill-weapon';icon.textContent=weaponName==='USP-S'?'◆':'▰';const victim=document.createElement('span');victim.textContent='БОТ';row.append(killer,icon,victim);feed.prepend(row);while(feed.children.length>5)feed.lastElementChild.remove();setTimeout(()=>{row.classList.add('fade');setTimeout(()=>row.remove(),500);},5000);}
+function hudUpdate(){
+  $('#health').textContent=Math.round(health); $('#armor').textContent=Math.round(armor); $('#kills').textContent=aimLabActive?aimLabHits:kills; $('#deaths').textContent=aimLabActive?Math.max(0,aimLabShots-aimLabHits):deaths;
+  $('#ammo').textContent=aimLabActive?'∞':weapon===3?'∞':ammo+' / '+reserve;
+  $('#weaponName').textContent=weaponDefs[weapon].name;
+  $('#timer').textContent=formatTime(matchSeconds);
+  $('#score').textContent=aimLabActive?'AIM LAB':roundsBlue+' : '+roundsRed;$('#round').textContent=aimLabActive?'ТРЕНИРОВКА': 'РАУНД '+roundNumber+' / 24';
+}
+function formatTime(s){const n=Math.max(0,Math.ceil(s));return String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0');}
+const buyItems={
+ gear:[{name:'Бронежилет',price:650,icon:'▰',action:'armor'},{name:'Бронежилет + шлем',price:1000,icon:'⬟',action:'helmet'},{name:'Аптечка',price:500,icon:'+',action:'medkit'}],
+ pistols:[{name:'USP-S',price:200,icon:'◀',action:'usp'},{name:'Glock-18',price:200,icon:'◀',action:'weapon_4'},{name:'Desert Eagle',price:700,icon:'◀',action:'weapon_5'},{name:'Боезапас',price:150,icon:'▤',action:'ammo'}],
+ smg:[{name:'UMP-45',price:1200,icon:'▰',action:'weapon_6'},{name:'MP7',price:1500,icon:'▰',action:'weapon_9'},{name:'P90',price:2350,icon:'▰',action:'weapon_10'}],
+ rifles:[{name:'AK-47',price:2700,icon:'━',action:'ak'},{name:'M4A1-S',price:2900,icon:'━',action:'weapon_7'},{name:'AWP',price:4750,icon:'━',action:'weapon_8'}],
+ grenades:[{name:'Светошумовая граната',price:200,icon:'●',disabled:true},{name:'Дымовая граната',price:300,icon:'●',disabled:true},{name:'Осколочная граната',price:300,icon:'●',disabled:true}]
+};
+const buyMenu=document.querySelector('#buyMenu'),buyGrid=document.querySelector('#buyGrid');
+let buyTab='pistols';
+const shopShapes={
+  'AK-47':'<path d="M12 30h18l7-5h35l9 5h20v7H79l-9 5H42l-8-5H12z"/><path d="M45 42l8 0 4 17-8 0zM75 26l18-3 3 4-17 4z"/>',
+  'M4A1-S':'<path d="M10 31h22l8-5h35l8 5h18v7H79l-7 5H42l-8-5H10z"/><path d="M44 42h9l3 15h-9zM83 28h19v5H83z"/>',
+  'AWP':'<path d="M7 31h25l8-5h43l8 5h13v6H88l-8 5H42l-8-5H7z"/><path d="M45 42h8l4 14h-9zM48 22h28v5H48z"/>',
+  'UMP-45':'<path d="M15 30h18l7-5h28l8 5h18v8H77l-7 5H41l-8-5H15z"/><path d="M45 42h9l3 14h-9z"/>',
+  'MP7':'<path d="M17 29h20l6-5h27l8 5h15v8H77l-7 5H43l-7-5H17z"/><path d="M47 42h8l3 13h-9z"/>',
+  'P90':'<path d="M15 26h70l8 7-8 11H25l-10-7z"/><path d="M45 43h10l4 13H48z"/>',
+  'USP-S':'<path d="M27 29h34l8 4h13v7H69l-8 4H36l-9-5z"/><path d="M40 43h12l3 16H43zM80 31h18v6H80z"/>',
+  'Glock-18':'<path d="M28 29h38l8 5h12v7H71l-8 4H37l-9-5z"/><path d="M41 43h12l3 15H44z"/>',
+  'Desert Eagle':'<path d="M24 27h48l10 7h12v8H76l-8 4H34l-10-6z"/><path d="M42 44h13l4 15H45z"/>'
+};
+let selectedBuyItem=null;
+const buyDescriptions={
+  'USP-S':'Точный стартовый пистолет с глушителем. Подходит для аккуратной стрельбы.','Боезапас':'Пополняет запас патронов для выбранного оружия.','Аптечка':'Восстанавливает здоровье, но не выше 100.',
+  'AK-47':'Мощная автоматическая винтовка. Основное оружие стороны Т.',
+  'Бронежилет':'Защита корпуса от входящего урона.',
+  'Бронежилет + шлем':'Полный комплект защиты головы и корпуса.',
+  'Glock-18':'Стартовый пистолет стороны Т.',
+  'M4A1-S':'Винтовка стороны КТ с глушителем.',
+  'Desert Eagle':'Тяжёлый пистолет с высоким уроном.',
+  'AWP':'Снайперская винтовка для дальних дистанций.'
+};
+function updateBuyPreview(item){
+  selectedBuyItem=item;
+  const shape=shopShapes[item?.name]||'<circle cx="60" cy="36" r="13"/>';
+  $('#buyPreviewSvg').innerHTML='<svg viewBox="0 0 120 70" role="img" aria-label="Изображение '+(item?.name||'предмета')+'"><g fill="currentColor" stroke="#101719" stroke-width="1.5" stroke-linejoin="round">'+shape+'</g></svg>';
+  $('#buyPreviewName').textContent=item?.name||'ВЫБЕРИ ПРЕДМЕТ';
+  $('#buyPreviewCategory').textContent=buyTab==='gear'?'СНАРЯЖЕНИЕ':buyTab==='pistols'?'ПИСТОЛЕТ':buyTab==='rifles'?'ВИНТОВКА':buyTab==='smg'?'ПИСТОЛЕТ-ПУЛЕМЁТ':'ГРАНАТА';
+  $('#buyPreviewType').textContent=item?.disabled?'СКОРО В ИГРЕ':item?.action?'ДОСТУПНО ДЛЯ ПОКУПКИ':'ПРЕДМЕТ';
+  $('#buyPreviewDesc').textContent=buyDescriptions[item?.name]||'Предмет экипировки для матча.';
+  $('#buyPreviewPrice').textContent='$'+(item?.price??0);
+  const stats={
+    'AK-47':['34','30 / 90','ДАЛЬНЯЯ'],'USP-S':['42','12 / 36','СРЕДНЯЯ'],
+    'Glock-18':['25','20 / 120','СРЕДНЯЯ'],'Desert Eagle':['62','7 / 35','ДАЛЬНЯЯ'],
+    'UMP-45':['29','25 / 100','СРЕДНЯЯ'],'MP7':['27','30 / 120','СРЕДНЯЯ'],
+    'P90':['24','50 / 100','СРЕДНЯЯ'],'M4A1-S':['31','25 / 75','ДАЛЬНЯЯ'],
+    'AWP':['90','5 / 30','ДАЛЬНЯЯ'],'Боезапас':['—','ПОПОЛНЕНИЕ','—'],'Аптечка':['+50','—','—']
+  };
+  const stat=stats[item?.name]||['—','—','—'];
+  $('#buyStatDamage').textContent=stat[0];$('#buyStatAmmo').textContent=stat[1];$('#buyStatRange').textContent=stat[2];
+  const purchase=$('#buyPurchase');
+  const activeDef=weaponDefs[weapon];
+  const alreadyFull=(item?.action==='ammo'&&!!ammoPools[weapon]&&!!activeDef&&ammoPools[weapon].reserve>=activeDef.reserve)||(item?.action==='medkit'&&health>=100);
+  purchase.disabled=!item||!!item.disabled||!item.action||money<item.price||buySeconds<=0||alreadyFull;
+  purchase.innerHTML=purchase.disabled?'НЕДОСТУПНО <span>—</span>':'КУПИТЬ <span>↗</span>';
+  document.querySelectorAll('.buy-card').forEach(card=>card.classList.toggle('selected',Number(card.dataset.index)===((buyItems[buyTab]||[]).indexOf(item))));
+}
+function renderBuyMenu(){
+  $('#buyMoney').textContent='$'+money;
+  $('#buyTimer').textContent=formatTime(buySeconds);
+  $('#buyTeamLabel').textContent='СТОРОНА · '+(playerTeam==='blue'?'КТ':'Т');
+  buyGrid.innerHTML='';
+  const items=buyItems[buyTab]||[];
+  items.forEach((item,index)=>{
+    const card=document.createElement('button');
+    const unaffordable=money<item.price;
+    card.className='buy-card';
+    card.dataset.index=String(index);
+    card.disabled=false;
+    card.classList.toggle('coming-soon',!!item.disabled);
+    card.classList.toggle('unaffordable',!item.disabled&&unaffordable);
+    card.setAttribute('aria-label',item.name+' — $'+item.price);
+    const shape=shopShapes[item.name]||'<circle cx="60" cy="36" r="13"/>';
+    card.innerHTML='<span class="slot">'+String(index+1).padStart(2,'0')+'</span><span class="item-name"></span><span class="shop-preview"><svg viewBox="0 0 120 70" role="img" aria-label="Миниатюра"><g fill="currentColor" stroke="#111820" stroke-width="1.5" stroke-linejoin="round">'+shape+'</g></svg></span><span class="price"></span>';
+    card.querySelector('.item-name').textContent=item.name;
+    card.querySelector('.price').textContent='$'+item.price+(unaffordable?' · НЕ ХВАТАЕТ':'');
+    card.addEventListener('click',()=>updateBuyPreview(item));
+    buyGrid.appendChild(card);
+  });
+  const current=items.includes(selectedBuyItem)?selectedBuyItem:(items.find(item=>!item.disabled&&item.action)||items[0]);
+  updateBuyPreview(current||null);
+}
+function saveActiveWeaponAmmo(){
+  if(weapon===3)return;
+  if(!ammoPools[weapon])ammoPools[weapon]={ammo:ammo,reserve:reserve};
+  ammoPools[weapon].ammo=ammo;
+  ammoPools[weapon].reserve=reserve;
+}
+function syncWeaponModels(){
+  akModel.visible=weapon===1;
+  uspModel.visible=weapon===2;
+  for(const [id,model] of Object.entries(extraWeaponModels))model.visible=weapon===Number(id);
+  gun.visible=playerAlive&&weapon!==3;
+  arms.visible=playerAlive;
+  knife.visible=playerAlive&&weapon===3;
+}
+function setWeapon(n){
+  n=Number(n);
+  if(!weaponDefs[n])return;
+  // Switching slots never removes a purchased weapon or grants ownership.
+  if(!aimLabActive&&n!==3&&!ownedWeapons.has(n)){
+    notify('СНАЧАЛА КУПИ ОРУЖИЕ В МАГАЗИНЕ · B');
+    return;
+  }
+  if(weapon!==n&&matchActive)playSound(n===2?'draw_usp':'weapon_switch',.45);
+  saveActiveWeaponAmmo();
+  weapon=n;reloading=false;reloadToken++;if(n!==8)setAwpScope(false);
+  if(n!==3){
+    const def=weaponDefs[n];
+    if(!ammoPools[n])ammoPools[n]={ammo:def.mag,reserve:def.reserve};
+    ammo=ammoPools[n].ammo;
+    reserve=ammoPools[n].reserve;
+  }else{
+    ammo=0;reserve=0;
+  }
+  syncWeaponModels();
+  if(!aimLabActive)window.fableOnlineSend?.({type:'action',action:'weapon',weapon:n});
+  hudUpdate();
+}
+function reload(){
+  const def=weaponDefs[weapon];
+  if(weapon===3||reloading||ammo>=def.mag||reserve<=0||!matchActive)return;
+  reloading=true;const token=++reloadToken;window.fableOnlineSend?.({type:'action',action:'reload',weapon});notify('ПЕРЕЗАРЯДКА');
+  const reloadSounds={1:'reload_ak',4:'reload_glock',5:'reload_deagle',6:'reload_ump45',7:'reload_m4a1s',10:'reload_p90'};
+  const reloadSound=reloadSounds[weapon];
+  if(reloadSound)playSound(reloadSound,.75);
+  setTimeout(()=>{
+    if(token!==reloadToken)return;
+    const count=Math.min(def.mag-ammo,reserve);ammo+=count;reserve-=count;saveActiveWeaponAmmo();reloading=false;hudUpdate();
+  },def.reload);
+}
+function collides(x,z,r=.38){
+  const mapScale=selectedMap==='sandstone'?.78:1;
+  const boundX=selectedMap==='urban'?47.2:38.2*mapScale,boundZ=selectedMap==='urban'?47.2:37.2*mapScale;
+  const minX=-boundX,maxX=boundX,minZ=-boundZ,maxZ=boundZ;
+  if(x<minX+r||x>maxX-r||z<minZ+r||z>maxZ-r)return true;
+  return solids.some(s=>x+r>s.minX&&x-r<s.maxX&&z+r>s.minZ&&z-r<s.maxZ);
+}
+function findBotPath(sx,sz,tx,tz){
+  const cell=1.6,min=-48,count=60,total=count*count;
+  const index=(x,z)=>z*count+x;
+  const coord=(v)=>min+(v+.5)*cell;
+  const sxg=Math.max(0,Math.min(count-1,Math.floor((sx-min)/cell)));
+  const szg=Math.max(0,Math.min(count-1,Math.floor((sz-min)/cell)));
+  const start=index(sxg,szg),parent=new Int32Array(total);parent.fill(-2);
+  const queue=new Int32Array(total);let head=0,tail=0,goal=-1;
+  queue[tail++]=start;parent[start]=-1;
+  const dirs=[[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[1,-1],[-1,1],[1,1]];
+  while(head<tail){
+    const cur=queue[head++],cx=cur%count,cz=Math.floor(cur/count),wx=coord(cx),wz=coord(cz);
+    if(Math.hypot(wx-tx,wz-tz)<=2.35){goal=cur;break;}
+    for(const [ox,oz] of dirs){
+      const nx=cx+ox,nz=cz+oz;if(nx<0||nz<0||nx>=count||nz>=count)continue;
+      const ni=index(nx,nz);if(parent[ni]!==-2)continue;
+      const px=coord(nx),pz=coord(nz);
+      if(collides(px,pz,.43))continue;
+      if(ox&&oz&&(collides(coord(cx+ox),wz,.43)||collides(wx,coord(cz+oz),.43)))continue;
+      parent[ni]=cur;queue[tail++]=ni;
+    }
+  }
+  if(goal<0)return [];
+  const route=[];for(let at=goal;at!==start&&at>=0;at=parent[at])route.push({x:coord(at%count),z:coord(Math.floor(at/count))});
+  route.reverse();return route;
+}
+function respawnPlayer(){
+  const occupied=bots.filter(b=>b.alive&&b.team===playerTeam).map(b=>({x:b.root.position.x,z:b.root.position.z}));
+  const p=chooseSpawn(playerTeam,null,occupied);camera.position.set(p[0],playerSpawnY(p[0],p[1]),p[1]);velocityY=0;grounded=true;health=100;armor=0;
+  playerInvulnerableUntil=performance.now()+2200;hudUpdate();notify('ВОЗРОЖДЕНИЕ');
+}
+function damagePlayer(amount,killerId=null){
+  if(!playerAlive||performance.now()<playerInvulnerableUntil||!matchActive)return;
+  playSound('player_hit',.65);
+  const absorbed=Math.min(armor,amount*.65);
+  armor=Math.round(Math.max(0,armor-absorbed));
+  health=Math.round(Math.max(0,health-(amount-absorbed)));hudUpdate();
+  if(health===0){
+    deaths++;playerAlive=false;spectatorMode=true;
+    playSound('player_death',.55);
+    gun.visible=false;arms.visible=false;knife.visible=false;
+    spectatorBot=bots.find(b=>b.alive&&b.team===playerTeam)||null;
+    notify('ВЫ УБИТЫ — РЕЖИМ НАБЛЮДАТЕЛЯ');
+    window.fableOnlineSend?.({type:'death',killerId});
+    hudUpdate();
+  }
+}
+function killBot(bot){
+  if(!bot.alive)return;bot.alive=false;scene.remove(bot.root);kills++;money+=300;hudUpdate();
+  notify('УБИЙСТВО · +$300');
+  addKillFeed('ВЫ',weaponDefs[weapon]?.name||'AK-47');
+  notify('ПРОТИВНИК УСТРАНЁН');
+  bot.nextRespawn=Infinity;
+}
+function clearShot(from,to){
+  // Проверяем отрезок выстрела по реальным мировым границам всех твёрдых
+  // объектов карты. Box3 учитывает масштаб mapRoot и не зависит от Raycaster.
+  const delta=new THREE.Vector3().subVectors(to,from);
+  const distance=delta.length();
+  if(distance<0.05)return true;
+  const ray=new THREE.Ray(from,delta.multiplyScalar(1/distance));
+  const box=new THREE.Box3();
+  const hitPoint=new THREE.Vector3();
+  for(const solid of solids){
+    const mesh=solid.mesh;
+    mesh.updateWorldMatrix(true,false);
+    box.setFromObject(mesh);
+    if(!box.isEmpty()&&ray.intersectBox(box,hitPoint)){
+      const hitDistance=from.distanceTo(hitPoint);
+      // Не считаем касание самой цели/последних сантиметров препятствием.
+      if(hitDistance>0.08&&hitDistance<distance-0.18)return false;
+    }
+  }
+  return true;
+}
+function shoot(){
+  if((!controls.isLocked&&!touchControlsActive)||!matchActive||matchEnded||!playerAlive||roundFreezeSeconds>0)return;
+  if(aimLabActive){aimLabShoot();return;}
+  const now=performance.now(),def=weaponDefs[weapon];
+  if(now-lastShot<def.delay||reloading)return;
+  lastShot=now;
+  window.fableOnlineSend?.({type:'action',action:'fire'});
+  if(weapon!==3){
+    const rifle=[1,6,7,9,10].includes(weapon),sniper=weapon===8,heavy=weapon===5;
+    recoilKick=Math.min(recoilKick+(sniper?.11:rifle?.075:heavy?.085:.035),.30);
+    recoilSide+=(Math.random()-.5)*(rifle?.035:heavy?.028:.014);
+    recoilRoll+=(Math.random()-.5)*.018;
+    cameraRecoil=Math.min(cameraRecoil+(sniper?.028:rifle?.014:heavy?.018:.006),.16);
+    shotBloom=Math.min(shotBloom+(sniper?.0004:rifle?.0032:heavy?.004:.0012),.025);
+  }
+  if(weapon===3){
+    playSound('knife_swing',.65);
+    const candidates=bots.filter(b=>b.alive&&b.team===enemyTeam);
+    const target=candidates.map(b=>({b,d:camera.position.distanceTo(b.root.position)})).filter(o=>o.d<2.7).sort((a,b)=>a.d-b.d)[0];
+    if(target){target.b.hp=Math.max(0,target.b.hp-GAME_DAMAGE);if(target.b.hp<=0)killBot(target.b);else notify('ПОПАДАНИЕ');}else notify('СЛИШКОМ ДАЛЕКО');
+    knife.rotation.x=-.8;setTimeout(()=>knife.rotation.x=0,130);return;
+  }
+  if(ammo<=0){notify('НЕТ ПАТРОНОВ — НАЖМИ R');return;}
+  const shotSounds={1:'gunshot_ak',2:'gunshot_usp',4:'gunshot_glock',5:'gunshot_deagle',6:'gunshot_ump45',7:'gunshot_m4a1s',10:'gunshot_p90'};
+  const shotSound=shotSounds[weapon];
+  if(shotSound)playSound(shotSound,.72);
+  ammo--;saveActiveWeaponAmmo();hudUpdate();
+  const airbornePenalty=grounded?0:0.03;
+  const spread=def.spread+shotBloom+airbornePenalty;
+  // Randomized shot dispersion grows during sustained fire and settles after a pause.
+  raycaster.setFromCamera(new THREE.Vector2((Math.random()-.5)*spread,(Math.random()-.5)*spread),camera);
+  raycaster.far=140;
+  const parts=[];for(const b of bots)if(b.alive)b.root.traverse(o=>{if(o.isMesh)parts.push(o);});
+  const remoteParts=[];for(const remote of remotePlayers.values())remote.root.traverse(o=>{if(o.isMesh)remoteParts.push(o);});
+  const hits=raycaster.intersectObjects([...parts,...remoteParts,...solids.map(s=>s.mesh)],false);
+  const tracerStart=raycaster.ray.origin.clone();
+  const tracerEnd=hits.length?hits[0].point.clone():tracerStart.clone().add(raycaster.ray.direction.clone().multiplyScalar(140));
+  spawnTracer(tracerStart,tracerEnd,0xffd36a);
+  if(hits.length){
+    const hit=hits[0];
+    const remoteTarget=hit.object.userData.playerId;
+    if(remoteTarget&&remoteTarget!==window.fableOnlinePlayerId){
+      const zone=hit.object===remotePlayers.get(remoteTarget)?.root.children[1]?'head':'body';
+      const damage=weapon===8?100:Math.max(1,Math.round(GAME_DAMAGE*(zone==='head'?2:1)));
+      window.fableOnlineSend?.({type:'action',action:'hit',targetId:remoteTarget,damage,weapon,zone});
+      notify('ПОПАДАНИЕ ПО ИГРОКУ');
+    }
+    const bot=bots.find(b=>b.alive&&b.root.getObjectById(hit.object.id));
+    if(bot){
+      if(bot.team===playerTeam){}
+      else {
+        const zone=hit.object.userData.hitZone||'body';
+        if(zone==='head')playSound('headshot',.32);
+        const zoneMultiplier=zone==='head'?3:zone==='legs'?.75:1;
+        // Все виды оружия используют одинаковый базовый урон; зона попадания даёт общий множитель.
+        const dealt=weapon===8?100:Math.max(1,Math.round(GAME_DAMAGE*zoneMultiplier));
+        bot.hp=Math.max(0,bot.hp-dealt);
+        if(bot.hp<=0)killBot(bot);
+      }
+    }
+  }
+  // Recoil moves the weapon model only; camera orientation remains controlled by mouse input.
+}
+async function startMatch(){
+  if((selectedMap==='custom'||selectedMap==='dust2')){
+    try{notify(selectedMap==='dust2'?'ЗАГРУЗКА CS DUST 2…':'ЗАГРУЗКА ПОЛЬЗОВАТЕЛЬСКОЙ КАРТЫ…');await loadCustomMap();}
+    catch(error){console.error(error);notify('ОШИБКА КАРТЫ: '+error.message);throw error;}
+  }
+  setLoop('menu_music',false);
+  aimLabActive=selectedMap==='aimlab';aimLabShots=0;aimLabHits=0;aimLabLastShot=0;aimLabWeaponIndex=0;
+  kills=0;deaths=0;health=100;armor=0;money=800;buySeconds=aimLabActive?0:15;roundFreezeSeconds=aimLabActive?0:6;hasHelmet=false;resetRoundAmmo(true);setWeapon(aimLabActive?1:2);playerAlive=true;spectatorMode=false;spectatorBot=null;gun.visible=!aimLabActive&&weapon!==3;arms.visible=!aimLabActive;knife.visible=!aimLabActive&&weapon===3;matchSeconds=aimLabActive?3600:100;matchEnded=false;matchActive=true;roundNumber=1;roundsBlue=0;roundsRed=0;
+  camera.rotation.order='YXZ';camera.rotation.set(0,0,0,'YXZ');recoilKick=0;recoilSide=0;recoilRoll=0;cameraRecoil=0;appliedCameraRecoil=0;shotBloom=0;
+  const p=assignRoundSpawns();camera.position.set(p[0],1.7,p[1]);hudUpdate();playSound('round_start',.8);
+  if(aimLabActive){createAimLabPanel();for(const t of aimLabTargets)resetAimLabTarget(t);notify('AIM LAB · ПОПАДАЙ ПО СВЕТЯЩИМСЯ СФЕРАМ');}else{clearAimLabPanel();notify('ЗАКУПКА · СТАРТ ЧЕРЕЗ 6 СЕКУНД');}
+  menu.style.display='none';hud.style.display='block';enterGameplay();
+}
+window.rebornStartMatch=startMatch;
+function onlineApplyRoundEnd(data){
+  if(!isOnlineMatch||!matchActive)return;
+  matchActive=false;onlineTimeoutSent=false;roundsBlue=Number(data.score?.CT)||0;roundsRed=Number(data.score?.T)||0;
+  hudUpdate();playSound('round_lose',.65);notify(data.winner?(data.winner===(playerTeam==='blue'?'CT':'T')?'РАУНД ЗА ВАМИ':'РАУНД ЗА ПРОТИВНИКОМ'):'НИЧЬЯ В РАУНДЕ');
+  if(roundsBlue>=13||roundsRed>=13){endMatch(playerTeam==='blue'?roundsBlue>roundsRed:roundsRed>roundsBlue);return;}
+  if(window.fableOnlineIsHost)setTimeout(()=>window.fableOnlineSend?.({type:'next_round'}),2300);
+}
+function onlineApplyRoundStart(data){
+  if(!isOnlineMatch)return;
+  roundNumber=Number(data.round)||roundNumber+1;roundsBlue=Number(data.score?.CT)||0;roundsRed=Number(data.score?.T)||0;
+  health=100;armor=0;buySeconds=15;roundFreezeSeconds=6;matchSeconds=100;playerAlive=true;spectatorMode=false;spectatorBot=null;onlineTimeoutSent=false;
+  resetRoundAmmo();setWeapon(weapon);gun.visible=weapon!==3;arms.visible=true;knife.visible=weapon===3;
+  const p=assignRoundSpawns();camera.position.set(p[0],1.7,p[1]);playerInvulnerableUntil=performance.now()+1800;matchActive=true;matchEnded=false;hudUpdate();enterGameplay();notify('РАУНД '+roundNumber+' · ЗАКУПКА');
+}
+window.rebornOnlineRoundEnd=onlineApplyRoundEnd;window.rebornOnlineRoundStart=onlineApplyRoundStart;
+function endRound(won){
+  if(isOnlineMatch||!matchActive||matchEnded)return;matchActive=false;
+  if(won){if(playerTeam==='blue')roundsBlue++;else roundsRed++;}else{if(playerTeam==='blue')roundsRed++;else roundsBlue++;}
+  const roundReward=won?2300:1400;money+=roundReward;
+  hudUpdate();playSound(won?'round_win':'round_lose',.8);notify((won?'РАУНД ЗА ВАМИ':'РАУНД ЗА ПРОТИВНИКОМ')+' · +$'+roundReward);
+  if(roundsBlue>=13||roundsRed>=13){endMatch(playerTeam==='blue'?roundsBlue>roundsRed:roundsRed>roundsBlue);return;}
+  roundNumber++;setTimeout(()=>{if(matchEnded)return;health=100;armor=0;buySeconds=15;roundFreezeSeconds=6;resetRoundAmmo();setWeapon(weapon);playerAlive=true;spectatorMode=false;spectatorBot=null;gun.visible=weapon!==3;arms.visible=true;knife.visible=weapon===3;kills=0;matchSeconds=100;const p=assignRoundSpawns();camera.position.set(p[0],1.7,p[1]);playerInvulnerableUntil=performance.now()+1800;matchActive=true;hudUpdate();enterGameplay();notify('ЗАКУПКА · СТАРТ ЧЕРЕЗ 6 СЕКУНД');},2200);
+}
+function endMatch(won){
+  if(matchEnded)return;matchEnded=true;matchActive=false;clearAimLabPanel();playSound(won?'round_win':'round_lose',.9);notify(won?'ПОБЕДА В МАТЧЕ':'ПОРАЖЕНИЕ');
+  setTimeout(()=>{controls.unlock();setLoop('menu_music',true,.35);menu.style.display='grid';$('#menuTitle').textContent=won?'ПОБЕДА':'МАТЧ ОКОНЧЕН';$('#menuText').textContent='Результат: '+kills+' фрагов · '+deaths+' смертей. Нажми, чтобы сыграть ещё раз.';},1200);
+}
+function openExitConfirm(){
+  if(!matchActive||matchEnded||exitConfirmOpen)return;
+  exitConfirmOpen=true;pauseMenuOpen=true;mouseFireHeld=false;touchFireHeld=false;
+  move.forward=move.back=move.left=move.right=move.shift=move.crouch=false;
+  const dialog=$('#exitConfirm');dialog.classList.add('visible');dialog.setAttribute('aria-hidden','false');
+  if(controls.isLocked)controls.unlock();
+}
+function closeExitConfirm(){
+  if(!exitConfirmOpen)return;
+  exitConfirmOpen=false;pauseMenuOpen=false;
+  const dialog=$('#exitConfirm');dialog.classList.remove('visible');dialog.setAttribute('aria-hidden','true');
+  if(matchActive&&!matchEnded&&playerAlive)enterGameplay();
+}
+function confirmExitMatch(){
+  exitConfirmOpen=false;pauseMenuOpen=false;matchActive=false;matchEnded=true;clearAimLabPanel();buyMenuOpen=false;
+  $('#exitConfirm').classList.remove('visible');$('#exitConfirm').setAttribute('aria-hidden','true');
+  $('#buyMenu').classList.remove('open');$('#buyMenu').setAttribute('aria-hidden','true');
+  controls.unlock();setLoop('menu_music',true,.35);hud.style.display='none';menu.style.display='grid';
+  $('#menuTitle').innerHTML='МАТЧ <em>ЗАВЕРШЁН</em>';
+  $('#menuText').textContent='Ты покинул матч. Нажми «Играть», чтобы начать новый.';
+  
+}
+$('#exitContinue').addEventListener('click',closeExitConfirm);
+$('#exitLeave').addEventListener('click',confirmExitMatch);
+$('#pauseSettings').addEventListener('click',()=>{
+  const modal=$('#settingsModal');
+  modal.classList.add('visible');modal.setAttribute('aria-hidden','false');
+});
+
+controls.addEventListener('lock',()=>{setLoop('menu_music',false);menu.style.display='none';hud.style.display='block';});
+controls.addEventListener('unlock',()=>{setLoop('footsteps',false);if(buyMenuOpen||exitConfirmOpen)return;if(!matchEnded&&!matchActive){leaveGameplayTouchUI();setLoop('menu_music',true,.35);menu.style.display='grid';hud.style.display='none';}});
+addEventListener('keydown',e=>{
+  if(e.code==='F6'){if(!e.repeat)toggleSpawnEditor();return;}
+  if(spawnEditorActive)return;
+  if(e.code==='KeyW')move.forward=true;if(e.code==='KeyS')move.back=true;
+  if(e.code==='KeyA')move.left=true;if(e.code==='KeyD')move.right=true;
+  if(e.code==='ShiftLeft'||e.code==='ShiftRight')move.shift=true;
+  if(e.code==='KeyC')move.crouch=true;
+  if(e.code==='Space'&&grounded&&controls.isLocked&&roundFreezeSeconds<=0){playSound('jump',.55);velocityY=6.2;grounded=false;}
+  if(e.code==='KeyB'){if(buyMenuOpen)closeBuyMenu();else openBuyMenu();return;}
+  if(e.code==='Escape'&&buyMenuOpen){e.preventDefault();closeBuyMenu();return;}
+  if(e.code==='Escape'&&matchActive&&!matchEnded){e.preventDefault();e.stopImmediatePropagation();openExitConfirm();return;}
+  if(e.code==='KeyR')reload();
+  if(e.code==='KeyF'&&controls.isLocked&&matchActive&&playerAlive&&!buyMenuOpen&&inspectTimer<=0)inspectTimer=1.15;
+  if(e.code==='Digit1')setWeapon(1);
+  if(e.code==='Digit2')setWeapon(2);if(e.code==='Digit3')setWeapon(3);
+  if(e.code==='Digit4')setWeapon(4);if(e.code==='Digit5')setWeapon(5);
+  if(e.code==='Digit6')setWeapon(6);if(e.code==='Digit7')setWeapon(7);if(e.code==='Digit8')setWeapon(8);
+  if(e.code==='Digit9')setWeapon(9);if(e.code==='Digit0')setWeapon(10);
+});
+addEventListener('keyup',e=>{
+  if(e.code==='KeyW')move.forward=false;if(e.code==='KeyS')move.back=false;
+  if(e.code==='KeyA')move.left=false;if(e.code==='KeyD')move.right=false;
+  if(e.code==='ShiftLeft'||e.code==='ShiftRight')move.shift=false;
+  if(e.code==='KeyC')move.crouch=false;
+});
+addEventListener('mousedown',e=>{
+  if(e.button===2){if(weapon===8)setAwpScope(true);return;}
+  if(e.button!==0)return;
+  mouseFireHeld=true;
+  shoot();
+});
+addEventListener('mouseup',e=>{if(e.button===0)mouseFireHeld=false;if(e.button===2)setAwpScope(false);});
+addEventListener('blur',()=>{mouseFireHeld=false;});
+document.addEventListener('pointerlockchange',()=>{if(!controls.isLocked)mouseFireHeld=false;});
+function updateBots(dt,now){
+  if(roundFreezeSeconds>0)return;
+  const living=bots.filter(b=>b.alive);
+  // Solid body separation: resolve overlap several times before AI movement.
+  const bodyGap=1.02;
+  for(let pass=0;pass<3;pass++){
+    for(let i=0;i<living.length;i++)for(let j=i+1;j<living.length;j++){
+      const a=living[i].root.position,b=living[j].root.position;
+      let dx=b.x-a.x,dz=b.z-a.z,d=Math.hypot(dx,dz);
+      if(d>=bodyGap)continue;
+      if(d<.001){dx=(i%2?1:-1);dz=(j%2?1:-1);d=Math.hypot(dx,dz);}
+      const overlap=bodyGap-d,ux=dx/d,uz=dz/d;
+      const ax=a.x-ux*overlap*.5,az=a.z-uz*overlap*.5;
+      const bx=b.x+ux*overlap*.5,bz=b.z+uz*overlap*.5;
+      const canA=!collides(ax,az,.42),canB=!collides(bx,bz,.42);
+      if(canA&&canB){a.x=ax;a.z=az;b.x=bx;b.z=bz;}
+      else if(canA){a.x-=ux*overlap;a.z-=uz*overlap;}
+      else if(canB){b.x+=ux*overlap;b.z+=uz*overlap;}
+    }
+  }
+  for(const bot of bots){
+    if(!bot.alive)continue;
+    const pos=bot.root.position;
+    let target=null,dist=Infinity;
+    if(bot.team!==playerTeam){
+      if(playerAlive){
+        target={position:camera.position,isPlayer:true};
+        dist=Math.hypot(camera.position.x-pos.x,camera.position.z-pos.z);
+      }
+      for(const ally of living){
+        if(!ally.alive||ally.team!==playerTeam)continue;
+        const d=Math.hypot(ally.root.position.x-pos.x,ally.root.position.z-pos.z);
+        if(d<dist){dist=d;target={position:ally.root.position,bot:ally};}
+      }
+    }else{
+      // CT teammates hunt only red-team bots; never treat the player as an enemy or follow target.
+      for(const enemy of living){
+        if(enemy===bot||!enemy.alive||enemy.team===bot.team)continue;
+        const d=Math.hypot(enemy.root.position.x-pos.x,enemy.root.position.z-pos.z);
+        if(d<dist){dist=d;target={position:enemy.root.position,bot:enemy};}
+      }
+    }
+    // Цель каждый кадр выбирается по ближайшему противнику; фиксированных маршрутных точек нет.
+    bot.phase+=dt*7;
+    const combatRange=40;
+    const movingBot=dist>combatRange;
+    if(bot.mixer){bot.mixer.update(dt);setTeamCharacterAnimation(bot,movingBot?'run':'idle');}
+    const stride=movingBot?Math.sin(bot.phase)*.52:0;
+    bot.legs[0].rotation.x=stride;bot.legs[1].rotation.x=-stride;
+    bot.feet[0].rotation.x=-stride*.42;bot.feet[1].rotation.x=stride*.42;
+    bot.arms[0].rotation.x=-stride*.48;bot.arms[1].rotation.x=stride*.48;
+    bot.torso.position.y=1.28+(movingBot?Math.abs(Math.sin(bot.phase*2))*.035:0);
+    bot.chest.position.y=1.42+(movingBot?Math.abs(Math.sin(bot.phase*2))*.035:0);
+    bot.head.position.y=1.88+(movingBot?Math.abs(Math.sin(bot.phase*2))*.035:0);
+    if(!target)continue;
+    const dx=target.position.x-pos.x,dz=target.position.z-pos.z,d=Math.hypot(dx,dz);
+    // Rebuild a compact grid route when needed; target motion alone does not force a full search every frame.
+    if(now>bot.pathAt||!bot.path.length||!bot.pathTarget||Math.hypot(target.position.x-bot.pathTarget.x,target.position.z-bot.pathTarget.z)>2.2){
+      bot.path=findBotPath(pos.x,pos.z,target.position.x,target.position.z);
+      bot.pathTarget={x:target.position.x,z:target.position.z};bot.pathCursor=0;bot.pathAt=now+620+(bot.index%4)*75;
+    }
+    while(bot.pathCursor<bot.path.length&&Math.hypot(bot.path[bot.pathCursor].x-pos.x,bot.path[bot.pathCursor].z-pos.z)<1.05)bot.pathCursor++;
+    const waypoint=bot.path[bot.pathCursor]||target.position;
+    const moveDx=waypoint.x-pos.x,moveDz=waypoint.z-pos.z;
+    bot.root.rotation.y=Math.atan2(dx,dz);
+    const muzzle=pos.clone().add(new THREE.Vector3(Math.sin(bot.root.rotation.y)*.48,1.55,Math.cos(bot.root.rotation.y)*.48));
+    const aim=target.position.clone?target.position.clone():new THREE.Vector3(target.position.x,1.25,target.position.z);
+    aim.y=target.isPlayer?camera.position.y:1.25;
+    const hasSight=clearShot(muzzle,aim);
+    if(d>combatRange||!hasSight){
+      const waypointDistance=Math.hypot(moveDx,moveDz);
+      const step=Math.min(4.6*dt,Math.max(.12,waypointDistance-.48));
+      const baseAngle=Math.atan2(moveDx,moveDz);
+      if(now>(bot.nextThink||0)){
+        bot.nextThink=now+850+Math.random()*900;
+        bot.pathBias=Math.random()<.5?-1:1;
+      }
+      // Бот сам выбирает направление обхода: проверяет несколько углов,
+      // избегает стен и союзников, но продолжает двигаться к выбранному врагу.
+      const bias=bot.pathBias||1;
+      const offsets=[0,bias*.42,-bias*.42,bias*.88,-bias*.88,bias*1.35,-bias*1.35,bias*2.05,-bias*2.05,bias*2.7,-bias*2.7,Math.PI];
+      let best=null,bestScore=Infinity;
+      for(const offset of offsets){
+        const angle=baseAngle+offset;
+        const vx=Math.sin(angle),vz=Math.cos(angle);
+        const nx=pos.x+vx*step,nz=pos.z+vz*step;
+        if(collides(nx,nz,.38))continue;
+        let crowdPenalty=0,blocked=false;
+        for(const other of living){
+          if(other===bot||!other.alive)continue;
+          const od=Math.hypot(nx-other.root.position.x,nz-other.root.position.z);
+          const current=Math.hypot(pos.x-other.root.position.x,pos.z-other.root.position.z);
+          if(od<1.02&&(current>=1.02||od<current-.005)){blocked=true;break;}
+          if(od<1.35)crowdPenalty+=(1.35-od)*1.8;
+        }
+        if(blocked)continue;
+        const remaining=Math.hypot(waypoint.x-nx,waypoint.z-nz);
+        const score=remaining+Math.abs(offset)*.38+crowdPenalty+Math.random()*.035;
+        if(score<bestScore){bestScore=score;best=[nx,nz];}
+      }
+      if(best){pos.x=best[0];pos.z=best[1];}
+      else{
+        bot.path=[];bot.pathAt=0;bot.pathBias=-(bot.pathBias||1);
+        const angle=baseAngle+(bot.pathBias||1)*Math.PI/2;
+        const nx=pos.x+Math.sin(angle)*step,nz=pos.z+Math.cos(angle)*step;
+        const teammateClear=living.every(other=>other===bot||!other.alive||Math.hypot(nx-other.root.position.x,nz-other.root.position.z)>=1.02);
+        if(!collides(nx,nz,.42)&&teammateClear)pos.set(nx,0,nz);
+      }
+      const moved=Math.hypot(pos.x-bot.lastX,pos.z-bot.lastZ);
+      if(moved<.025)bot.stuckTime=(bot.stuckTime||0)+dt;else bot.stuckTime=0;
+      bot.lastX=pos.x;bot.lastZ=pos.z;
+      if(bot.stuckTime>.72){bot.path=[];bot.pathAt=0;bot.pathCursor=0;bot.pathBias=-(bot.pathBias||1);bot.stuckTime=0;bot.nextThink=0;}
+    }else if(hasSight&&now>bot.nextShot){
+      bot.nextShot=now+(bot.team==='blue'?520:560)+Math.random()*260;
+      const hitChance=Math.max(.24,Math.min(.72,.76-d*.012));
+      const hit=Math.random()<hitChance;
+      const missSpread=hit?0:Math.max(.7,d*.075);
+      const tracerEnd=aim.clone();
+      if(!hit){
+        tracerEnd.x+=(Math.random()-.5)*missSpread*2;
+        tracerEnd.y+=(Math.random()-.5)*missSpread*.65;
+        tracerEnd.z+=(Math.random()-.5)*missSpread*2;
+      }
+      spawnTracer(muzzle,tracerEnd,bot.team==='blue'?0x62c8ff:0xff694f);
+      playSound('gunshot_ak',.22);
+      if(hit&&target.isPlayer&&bot.team===enemyTeam)damagePlayer(GAME_DAMAGE);
+      else if(hit&&target.bot&&target.bot.alive){
+        target.bot.hp=Math.max(0,target.bot.hp-GAME_DAMAGE);
+        if(target.bot.hp<=0){
+          target.bot.alive=false;scene.remove(target.bot.root);target.bot.nextRespawn=Infinity;
+          addKillFeed(bot.team==='blue'?'СОЮЗНИК':'ПРОТИВНИК',bot.weaponName);
+        }
+      }
+    }
+  }
+  // A dead player spectates a surviving CT teammate until the round is decided.
+  if(spectatorMode){
+    if(!spectatorBot||!spectatorBot.alive)spectatorBot=bots.find(b=>b.alive&&b.team===playerTeam)||null;
+    if(spectatorBot){
+      const p=spectatorBot.root.position, a=spectatorBot.root.rotation.y;
+      camera.position.set(p.x-Math.sin(a)*3.2,2.25,p.z-Math.cos(a)*3.2);
+      camera.lookAt(p.x,1.35,p.z);
+    }
+  }
+  const alliesAlive=bots.some(b=>b.alive&&b.team===playerTeam);
+  const enemiesAlive=bots.some(b=>b.alive&&b.team===enemyTeam);
+  if(!enemiesAlive)endRound(true);
+  else if(!alliesAlive&&!playerAlive)endRound(false);
+}
+let previous=performance.now(),hudClock=0;
+function animate(now){
+  requestAnimationFrame(animate);
+  const dt=Math.min((now-previous)/1000,.04);previous=now;
+  if(pauseMenuOpen){renderer.render(scene,camera);return;}
+  updateOnlinePlayers(dt,now);
+  onlineStateClock+=dt;
+  if(onlineStateClock>=.08){
+    onlineStateClock=0;
+    if(matchActive&&!matchEnded&&playerAlive&&!aimLabActive){
+      window.fableOnlineSend?.({type:'state',x:camera.position.x,y:camera.position.y,z:camera.position.z,yaw:camera.rotation.y,pitch:camera.rotation.x,moving:move.forward||move.back||move.left||move.right,eyeHeight:move.crouch?1.12:1.7,crouching:move.crouch,grounded,weapon,health,armor,ammo,reserve,alive:playerAlive});
+    }
+  }
+  if(matchActive&&roundFreezeSeconds>0){
+    roundFreezeSeconds=Math.max(0,roundFreezeSeconds-dt);
+    buySeconds=Math.max(0,buySeconds-dt);
+    if(buyMenuOpen)$('#buyTimer').textContent=formatTime(buySeconds);
+    if(roundFreezeSeconds===0){notify('БОЙ НАЧАЛСЯ');}
+  }else if(matchActive&&buySeconds>0){buySeconds=Math.max(0,buySeconds-dt);if(buyMenuOpen)$('#buyTimer').textContent=formatTime(buySeconds);}
+  if(matchActive&&buySeconds<=0&&buyMenuOpen){closeBuyMenu();notify('ВРЕМЯ ПОКУПКИ ЗАКОНЧИЛОСЬ');}
+  if(aimLabActive&&matchActive&&!matchEnded)updateAimLabTargets(now);
+  if(!spawnEditorActive&&(controls.isLocked||touchControlsActive)&&matchActive&&!matchEnded&&roundFreezeSeconds<=0){
+    const forward=Number(move.forward)-Number(move.back),side=Number(move.right)-Number(move.left);
+    const movingInput=forward!==0||side!==0;
+    const targetMoveBlend=playerAlive&&movingInput?1:0;
+    playerMoveBlend+=(targetMoveBlend-playerMoveBlend)*Math.min(1,dt*(targetMoveBlend?10:7));
+    const speed=(move.crouch?3.1:(move.shift?7.8:5.2))*dt;
+    const len=Math.hypot(forward,side)||1;
+    if(playerAlive){
+      const oldX=camera.position.x,oldZ=camera.position.z;
+      const moving=movingInput;
+      setLoop('footsteps',moving,.32);
+      if(forward)controls.moveForward(forward/len*speed);
+      if(side)controls.moveRight(side/len*speed);
+      if(collides(camera.position.x,oldZ))camera.position.x=oldX;
+      if(collides(camera.position.x,camera.position.z))camera.position.z=oldZ;
+      velocityY-=16*dt;camera.position.y+=velocityY*dt;
+      const floorEye=((selectedMap==='custom'||selectedMap==='dust2')||selectedMap==='dust2'?customMapGroundY(camera.position.x,camera.position.z):0)+(move.crouch?1.12:1.7);
+      if(camera.position.y<floorEye){camera.position.y=floorEye;velocityY=0;grounded=true;}
+      if(grounded)camera.position.y+=(floorEye-camera.position.y)*Math.min(1,dt*16);
+      if(grounded&&moving)playerWalkPhase+=dt*(move.shift?13:move.crouch?6:9);
+      playerStrafeLean+=(side*.035-playerStrafeLean)*Math.min(1,dt*8);
+    }
+    if((mouseFireHeld||touchFireHeld)&&playerAlive)shoot();
+    if(!playerAlive||(!forward&&!side))setLoop('footsteps',false);
+    if(!aimLabActive)updateBots(dt,now);matchSeconds-=dt;
+    if(matchSeconds<=0){if(aimLabActive){matchSeconds=3600;}else if(isOnlineMatch){if(window.fableOnlineIsHost&&!onlineTimeoutSent){onlineTimeoutSent=true;window.fableOnlineSend?.({type:'round_timeout'});}}else endRound(bots.filter(b=>b.alive&&b.team===playerTeam).length+(playerAlive?1:0)>bots.filter(b=>b.alive&&b.team===enemyTeam).length);}
+    // Weapon sway is cosmetic; the camera is never rotated by the firing animation.
+    recoilKick=Math.max(0,recoilKick-dt*(weapon===1?1.15:1.7));
+    recoilSide*=Math.max(0,1-dt*9);recoilRoll*=Math.max(0,1-dt*10);
+    cameraRecoil=Math.max(0,cameraRecoil-dt*.055);shotBloom=Math.max(0,shotBloom-dt*.012);
+    const recoilDelta=cameraRecoil-appliedCameraRecoil;
+    camera.rotation.x=clamp(camera.rotation.x+recoilDelta,-1.35,1.35);appliedCameraRecoil=cameraRecoil;
+    const walkWave=Math.sin(playerWalkPhase),walkDouble=Math.sin(playerWalkPhase*2);
+    const moveBob=playerMoveBlend*(move.crouch ? .012 : .026);
+    const jumpOffset=grounded?0:clamp((camera.position.y-(move.crouch?1.12:1.7))*.035,-.035,.045);
+    gun.position.y=-.12+walkDouble*moveBob*.55+Math.sin(now*.004)*.002-recoilKick*.62-jumpOffset;
+    gun.position.z=recoilKick*.9+Math.abs(walkWave)*playerMoveBlend*.025;
+    gun.position.x=.1+walkWave*moveBob*.45+recoilSide;
+    gun.rotation.x=-recoilKick*1.35+walkDouble*playerMoveBlend*.018;
+    gun.rotation.y=walkWave*playerMoveBlend*.018;
+    gun.rotation.z=recoilRoll-playerStrafeLean*.42+walkWave*playerMoveBlend*.012;
+    arms.position.set(playerStrafeLean*.18,move.crouch?-.10:0,Math.abs(walkWave)*playerMoveBlend*.018);
+    arms.rotation.set(walkDouble*playerMoveBlend*.012,-playerStrafeLean*.18,playerStrafeLean*.65+walkWave*playerMoveBlend*.012);
+    if(inspectTimer>0){
+      inspectTimer=Math.max(0,inspectTimer-dt);
+      const p=1-inspectTimer/1.15;
+      const wave=Math.sin(Math.PI*p);
+      if(weapon===3){
+        knife.rotation.y=wave*.72;
+        knife.rotation.x=-wave*.38;
+        knife.position.y=wave*.12;
+      }else{
+        gun.rotation.y=wave*.62;
+        gun.rotation.x+=wave*.18;
+        gun.rotation.z+=wave*.12;
+        gun.position.x+=wave*.22;
+        gun.position.y+=wave*.10;
+        gun.position.z-=wave*.18;
+      }
+    }else{
+      knife.rotation.set(0,0,0);
+      knife.position.y=0;
+      gun.rotation.y=0;
+    }
+    hudClock+=dt;if(hudClock>.25){hudClock=0;$('#timer').textContent=formatTime(matchSeconds);}
+  }
+  renderer.render(scene,camera);
+}
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();if(renderer.domElement.parentElement===menuCharacterStage)sizeMenuCharacterView();else{renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio||1,touchControlsActive?1:1.25));}});
+hudUpdate();requestAnimationFrame(animate);
+
+
+function purchaseItem(item){
+  if(!buyMenuOpen||!matchActive||item.disabled||buySeconds<=0){
+    $('#buyMessage').textContent='Покупка сейчас недоступна';return;
+  }
+  if(money<item.price){
+    $('#buyMessage').textContent='Не хватает $'+(item.price-money)+' для покупки';return;
+  }
+  if(item.action==='armor'){armor=100;hasHelmet=false;}
+  else if(item.action==='helmet'){armor=100;hasHelmet=true;}
+  else if(item.action==='ak'){
+    ownedWeapons.add(1);persistOwnedWeapons();ammoPools[1]={ammo:30,reserve:90};setWeapon(1);
+  }
+  else if(item.action==='usp'){
+    ownedWeapons.add(2);persistOwnedWeapons();ammoPools[2]={ammo:12,reserve:36};setWeapon(2);
+  }
+  else if(item.action.startsWith('weapon_')){
+    const id=Number(item.action.slice(7)),def=weaponDefs[id];
+    if(!def){ $('#buyMessage').textContent='Оружие пока недоступно';return; }
+    ownedWeapons.add(id);persistOwnedWeapons();ammoPools[id]={ammo:def.mag,reserve:def.reserve};setWeapon(id);
+  }
+  else if(item.action==='ammo'){
+    const pool=ammoPools[weapon],def=weaponDefs[weapon];
+    if(!pool||!def||weapon===3){$('#buyMessage').textContent='Для этого предмета нет боезапаса';return;}
+    if(pool.reserve>=def.reserve){$('#buyMessage').textContent='Запас патронов уже полный';return;}
+    pool.reserve=def.reserve;reserve=pool.reserve;ammo=pool.ammo;
+  }
+  else if(item.action==='medkit'){if(health>=100){$('#buyMessage').textContent='Здоровье уже полное';return;}health=Math.min(100,health+50);}
+  else {$('#buyMessage').textContent='Этот предмет пока не добавлен в игру';return;}
+  money-=item.price;playSound('weapon_buy',.65);
+  $('#buyMessage').textContent='КУПЛЕНО: '+item.name;
+  hudUpdate();renderBuyMenu();
+}
+function openBuyMenu(){
+  if(!matchActive||matchEnded||buySeconds<=0||!playerAlive||buyMenuOpen)return;
+  buyMenuOpen=true;buyMenu.classList.add('open');buyMenu.setAttribute('aria-hidden','false');
+  renderBuyMenu();controls.unlock();menu.style.display='none';hud.style.display='block';
+}
+function closeBuyMenu(){
+  if(!buyMenuOpen)return;
+  buyMenuOpen=false;buyMenu.classList.remove('open');buyMenu.setAttribute('aria-hidden','true');
+  if(matchActive&&!matchEnded&&playerAlive)controls.lock();
+}
+document.querySelector('#buyClose').addEventListener('click',closeBuyMenu);
+document.querySelector('#buyShortcut').addEventListener('click',openBuyMenu);
+document.addEventListener('click',event=>{if(event.target.closest('button'))playSound('menu_click',.3);});
+document.querySelectorAll('.buy-tabs button').forEach(button=>button.addEventListener('click',()=>{
+  buyTab=button.dataset.tab;document.querySelectorAll('.buy-tabs button').forEach(b=>b.classList.toggle('active',b===button));selectedBuyItem=null;renderBuyMenu();
+}));
+document.querySelector('#buyPurchase').addEventListener('click',()=>{if(selectedBuyItem)purchaseItem(selectedBuyItem);});
++reward);}
+  hudUpdate();playSound('round_lose',.65);notify(data.winner?(data.winner===(playerTeam==='blue'?'CT':'T')?'РАУНД ЗА ВАМИ':'РАУНД ЗА ПРОТИВНИКОМ'):'НИЧЬЯ В РАУНДЕ');
+  if(roundsBlue>=13||roundsRed>=13){endMatch(playerTeam==='blue'?roundsBlue>roundsRed:roundsRed>roundsBlue);return;}
+  if(window.fableOnlineIsHost)setTimeout(()=>window.fableOnlineSend?.({type:'next_round'}),2300);
+}
+function onlineApplyRoundStart(data){
+  if(!isOnlineMatch)return;
+  roundNumber=Number(data.round)||roundNumber+1;roundsBlue=Number(data.score?.CT)||0;roundsRed=Number(data.score?.T)||0;
+  health=100;armor=0;buySeconds=15;roundFreezeSeconds=6;matchSeconds=100;playerAlive=true;spectatorMode=false;spectatorBot=null;onlineTimeoutSent=false;
+  resetRoundAmmo();setWeapon(weapon);gun.visible=weapon!==3;arms.visible=true;knife.visible=weapon===3;
+  const p=assignRoundSpawns();camera.position.set(p[0],1.7,p[1]);playerInvulnerableUntil=performance.now()+1800;matchActive=true;matchEnded=false;hudUpdate();enterGameplay();notify('РАУНД '+roundNumber+' · ЗАКУПКА');
+}
+window.rebornOnlineRoundEnd=onlineApplyRoundEnd;window.rebornOnlineRoundStart=onlineApplyRoundStart;
+function endRound(won){
+  if(isOnlineMatch||!matchActive||matchEnded)return;matchActive=false;
+  if(won){if(playerTeam==='blue')roundsBlue++;else roundsRed++;}else{if(playerTeam==='blue')roundsRed++;else roundsBlue++;}
+  if(won)lossStreak=0;else lossStreak=Math.min(4,lossStreak+1);
+  const roundReward=won?2300:[1400,1900,2400,2900,3400][lossStreak-1];addMoney(roundReward);
+  hudUpdate();playSound(won?'round_win':'round_lose',.8);notify((won?'РАУНД ЗА ВАМИ':'РАУНД ЗА ПРОТИВНИКОМ')+' · +$'+roundReward);
+  if(roundsBlue>=13||roundsRed>=13){endMatch(playerTeam==='blue'?roundsBlue>roundsRed:roundsRed>roundsBlue);return;}
+  roundNumber++;setTimeout(()=>{if(matchEnded)return;health=100;armor=0;buySeconds=15;roundFreezeSeconds=6;resetRoundAmmo();setWeapon(weapon);playerAlive=true;spectatorMode=false;spectatorBot=null;gun.visible=weapon!==3;arms.visible=true;knife.visible=weapon===3;kills=0;matchSeconds=100;const p=assignRoundSpawns();camera.position.set(p[0],1.7,p[1]);playerInvulnerableUntil=performance.now()+1800;matchActive=true;hudUpdate();enterGameplay();notify('ЗАКУПКА · СТАРТ ЧЕРЕЗ 6 СЕКУНД');},2200);
+}
+function endMatch(won){
+  if(matchEnded)return;matchEnded=true;matchActive=false;clearAimLabPanel();playSound(won?'round_win':'round_lose',.9);notify(won?'ПОБЕДА В МАТЧЕ':'ПОРАЖЕНИЕ');
+  setTimeout(()=>{controls.unlock();setLoop('menu_music',true,.35);menu.style.display='grid';$('#menuTitle').textContent=won?'ПОБЕДА':'МАТЧ ОКОНЧЕН';$('#menuText').textContent='Результат: '+kills+' фрагов · '+deaths+' смертей. Нажми, чтобы сыграть ещё раз.';},1200);
+}
+function openExitConfirm(){
+  if(!matchActive||matchEnded||exitConfirmOpen)return;
+  exitConfirmOpen=true;pauseMenuOpen=true;mouseFireHeld=false;touchFireHeld=false;
+  move.forward=move.back=move.left=move.right=move.shift=move.crouch=false;
+  const dialog=$('#exitConfirm');dialog.classList.add('visible');dialog.setAttribute('aria-hidden','false');
+  if(controls.isLocked)controls.unlock();
+}
+function closeExitConfirm(){
+  if(!exitConfirmOpen)return;
+  exitConfirmOpen=false;pauseMenuOpen=false;
+  const dialog=$('#exitConfirm');dialog.classList.remove('visible');dialog.setAttribute('aria-hidden','true');
+  if(matchActive&&!matchEnded&&playerAlive)enterGameplay();
+}
+function confirmExitMatch(){
+  exitConfirmOpen=false;pauseMenuOpen=false;matchActive=false;matchEnded=true;clearAimLabPanel();buyMenuOpen=false;
+  $('#exitConfirm').classList.remove('visible');$('#exitConfirm').setAttribute('aria-hidden','true');
+  $('#buyMenu').classList.remove('open');$('#buyMenu').setAttribute('aria-hidden','true');
+  controls.unlock();setLoop('menu_music',true,.35);hud.style.display='none';menu.style.display='grid';
+  $('#menuTitle').innerHTML='МАТЧ <em>ЗАВЕРШЁН</em>';
+  $('#menuText').textContent='Ты покинул матч. Нажми «Играть», чтобы начать новый.';
+  
+}
+$('#exitContinue').addEventListener('click',closeExitConfirm);
+$('#exitLeave').addEventListener('click',confirmExitMatch);
+$('#pauseSettings').addEventListener('click',()=>{
+  const modal=$('#settingsModal');
+  modal.classList.add('visible');modal.setAttribute('aria-hidden','false');
+});
+
+controls.addEventListener('lock',()=>{setLoop('menu_music',false);menu.style.display='none';hud.style.display='block';});
+controls.addEventListener('unlock',()=>{setLoop('footsteps',false);if(buyMenuOpen||exitConfirmOpen)return;if(!matchEnded&&!matchActive){leaveGameplayTouchUI();setLoop('menu_music',true,.35);menu.style.display='grid';hud.style.display='none';}});
+addEventListener('keydown',e=>{
+  if(e.code==='F6'){if(!e.repeat)toggleSpawnEditor();return;}
+  if(spawnEditorActive)return;
+  if(e.code==='KeyW')move.forward=true;if(e.code==='KeyS')move.back=true;
+  if(e.code==='KeyA')move.left=true;if(e.code==='KeyD')move.right=true;
+  if(e.code==='ShiftLeft'||e.code==='ShiftRight')move.shift=true;
+  if(e.code==='KeyC')move.crouch=true;
+  if(e.code==='Space'&&grounded&&controls.isLocked&&roundFreezeSeconds<=0){playSound('jump',.55);velocityY=6.2;grounded=false;}
+  if(e.code==='KeyB'){if(buyMenuOpen)closeBuyMenu();else openBuyMenu();return;}
+  if(e.code==='Escape'&&buyMenuOpen){e.preventDefault();closeBuyMenu();return;}
+  if(e.code==='Escape'&&matchActive&&!matchEnded){e.preventDefault();e.stopImmediatePropagation();openExitConfirm();return;}
+  if(e.code==='KeyR')reload();
+  if(e.code==='KeyF'&&controls.isLocked&&matchActive&&playerAlive&&!buyMenuOpen&&inspectTimer<=0)inspectTimer=1.15;
+  if(e.code==='Digit1')setWeapon(1);
+  if(e.code==='Digit2')setWeapon(2);if(e.code==='Digit3')setWeapon(3);
+  if(e.code==='Digit4')setWeapon(4);if(e.code==='Digit5')setWeapon(5);
+  if(e.code==='Digit6')setWeapon(6);if(e.code==='Digit7')setWeapon(7);if(e.code==='Digit8')setWeapon(8);
+  if(e.code==='Digit9')setWeapon(9);if(e.code==='Digit0')setWeapon(10);
+});
+addEventListener('keyup',e=>{
+  if(e.code==='KeyW')move.forward=false;if(e.code==='KeyS')move.back=false;
+  if(e.code==='KeyA')move.left=false;if(e.code==='KeyD')move.right=false;
+  if(e.code==='ShiftLeft'||e.code==='ShiftRight')move.shift=false;
+  if(e.code==='KeyC')move.crouch=false;
+});
+addEventListener('mousedown',e=>{
+  if(e.button===2){if(weapon===8)setAwpScope(true);return;}
+  if(e.button!==0)return;
+  mouseFireHeld=true;
+  shoot();
+});
+addEventListener('mouseup',e=>{if(e.button===0)mouseFireHeld=false;if(e.button===2)setAwpScope(false);});
+addEventListener('blur',()=>{mouseFireHeld=false;});
+document.addEventListener('pointerlockchange',()=>{if(!controls.isLocked)mouseFireHeld=false;});
+function updateBots(dt,now){
+  if(roundFreezeSeconds>0)return;
+  const living=bots.filter(b=>b.alive);
+  // Solid body separation: resolve overlap several times before AI movement.
+  const bodyGap=1.02;
+  for(let pass=0;pass<3;pass++){
+    for(let i=0;i<living.length;i++)for(let j=i+1;j<living.length;j++){
+      const a=living[i].root.position,b=living[j].root.position;
+      let dx=b.x-a.x,dz=b.z-a.z,d=Math.hypot(dx,dz);
+      if(d>=bodyGap)continue;
+      if(d<.001){dx=(i%2?1:-1);dz=(j%2?1:-1);d=Math.hypot(dx,dz);}
+      const overlap=bodyGap-d,ux=dx/d,uz=dz/d;
+      const ax=a.x-ux*overlap*.5,az=a.z-uz*overlap*.5;
+      const bx=b.x+ux*overlap*.5,bz=b.z+uz*overlap*.5;
+      const canA=!collides(ax,az,.42),canB=!collides(bx,bz,.42);
+      if(canA&&canB){a.x=ax;a.z=az;b.x=bx;b.z=bz;}
+      else if(canA){a.x-=ux*overlap;a.z-=uz*overlap;}
+      else if(canB){b.x+=ux*overlap;b.z+=uz*overlap;}
+    }
+  }
+  for(const bot of bots){
+    if(!bot.alive)continue;
+    const pos=bot.root.position;
+    let target=null,dist=Infinity;
+    if(bot.team!==playerTeam){
+      if(playerAlive){
+        target={position:camera.position,isPlayer:true};
+        dist=Math.hypot(camera.position.x-pos.x,camera.position.z-pos.z);
+      }
+      for(const ally of living){
+        if(!ally.alive||ally.team!==playerTeam)continue;
+        const d=Math.hypot(ally.root.position.x-pos.x,ally.root.position.z-pos.z);
+        if(d<dist){dist=d;target={position:ally.root.position,bot:ally};}
+      }
+    }else{
+      // CT teammates hunt only red-team bots; never treat the player as an enemy or follow target.
+      for(const enemy of living){
+        if(enemy===bot||!enemy.alive||enemy.team===bot.team)continue;
+        const d=Math.hypot(enemy.root.position.x-pos.x,enemy.root.position.z-pos.z);
+        if(d<dist){dist=d;target={position:enemy.root.position,bot:enemy};}
+      }
+    }
+    // Цель каждый кадр выбирается по ближайшему противнику; фиксированных маршрутных точек нет.
+    bot.phase+=dt*7;
+    const combatRange=40;
+    const movingBot=dist>combatRange;
+    if(bot.mixer){bot.mixer.update(dt);setTeamCharacterAnimation(bot,movingBot?'run':'idle');}
+    const stride=movingBot?Math.sin(bot.phase)*.52:0;
+    bot.legs[0].rotation.x=stride;bot.legs[1].rotation.x=-stride;
+    bot.feet[0].rotation.x=-stride*.42;bot.feet[1].rotation.x=stride*.42;
+    bot.arms[0].rotation.x=-stride*.48;bot.arms[1].rotation.x=stride*.48;
+    bot.torso.position.y=1.28+(movingBot?Math.abs(Math.sin(bot.phase*2))*.035:0);
+    bot.chest.position.y=1.42+(movingBot?Math.abs(Math.sin(bot.phase*2))*.035:0);
+    bot.head.position.y=1.88+(movingBot?Math.abs(Math.sin(bot.phase*2))*.035:0);
+    if(!target)continue;
+    const dx=target.position.x-pos.x,dz=target.position.z-pos.z,d=Math.hypot(dx,dz);
+    // Rebuild a compact grid route when needed; target motion alone does not force a full search every frame.
+    if(now>bot.pathAt||!bot.path.length||!bot.pathTarget||Math.hypot(target.position.x-bot.pathTarget.x,target.position.z-bot.pathTarget.z)>2.2){
+      bot.path=findBotPath(pos.x,pos.z,target.position.x,target.position.z);
+      bot.pathTarget={x:target.position.x,z:target.position.z};bot.pathCursor=0;bot.pathAt=now+620+(bot.index%4)*75;
+    }
+    while(bot.pathCursor<bot.path.length&&Math.hypot(bot.path[bot.pathCursor].x-pos.x,bot.path[bot.pathCursor].z-pos.z)<1.05)bot.pathCursor++;
+    const waypoint=bot.path[bot.pathCursor]||target.position;
+    const moveDx=waypoint.x-pos.x,moveDz=waypoint.z-pos.z;
+    bot.root.rotation.y=Math.atan2(dx,dz);
+    const muzzle=pos.clone().add(new THREE.Vector3(Math.sin(bot.root.rotation.y)*.48,1.55,Math.cos(bot.root.rotation.y)*.48));
+    const aim=target.position.clone?target.position.clone():new THREE.Vector3(target.position.x,1.25,target.position.z);
+    aim.y=target.isPlayer?camera.position.y:1.25;
+    const hasSight=clearShot(muzzle,aim);
+    if(d>combatRange||!hasSight){
+      const waypointDistance=Math.hypot(moveDx,moveDz);
+      const step=Math.min(4.6*dt,Math.max(.12,waypointDistance-.48));
+      const baseAngle=Math.atan2(moveDx,moveDz);
+      if(now>(bot.nextThink||0)){
+        bot.nextThink=now+850+Math.random()*900;
+        bot.pathBias=Math.random()<.5?-1:1;
+      }
+      // Бот сам выбирает направление обхода: проверяет несколько углов,
+      // избегает стен и союзников, но продолжает двигаться к выбранному врагу.
+      const bias=bot.pathBias||1;
+      const offsets=[0,bias*.42,-bias*.42,bias*.88,-bias*.88,bias*1.35,-bias*1.35,bias*2.05,-bias*2.05,bias*2.7,-bias*2.7,Math.PI];
+      let best=null,bestScore=Infinity;
+      for(const offset of offsets){
+        const angle=baseAngle+offset;
+        const vx=Math.sin(angle),vz=Math.cos(angle);
+        const nx=pos.x+vx*step,nz=pos.z+vz*step;
+        if(collides(nx,nz,.38))continue;
+        let crowdPenalty=0,blocked=false;
+        for(const other of living){
+          if(other===bot||!other.alive)continue;
+          const od=Math.hypot(nx-other.root.position.x,nz-other.root.position.z);
+          const current=Math.hypot(pos.x-other.root.position.x,pos.z-other.root.position.z);
+          if(od<1.02&&(current>=1.02||od<current-.005)){blocked=true;break;}
+          if(od<1.35)crowdPenalty+=(1.35-od)*1.8;
+        }
+        if(blocked)continue;
+        const remaining=Math.hypot(waypoint.x-nx,waypoint.z-nz);
+        const score=remaining+Math.abs(offset)*.38+crowdPenalty+Math.random()*.035;
+        if(score<bestScore){bestScore=score;best=[nx,nz];}
+      }
+      if(best){pos.x=best[0];pos.z=best[1];}
+      else{
+        bot.path=[];bot.pathAt=0;bot.pathBias=-(bot.pathBias||1);
+        const angle=baseAngle+(bot.pathBias||1)*Math.PI/2;
+        const nx=pos.x+Math.sin(angle)*step,nz=pos.z+Math.cos(angle)*step;
+        const teammateClear=living.every(other=>other===bot||!other.alive||Math.hypot(nx-other.root.position.x,nz-other.root.position.z)>=1.02);
+        if(!collides(nx,nz,.42)&&teammateClear)pos.set(nx,0,nz);
+      }
+      const moved=Math.hypot(pos.x-bot.lastX,pos.z-bot.lastZ);
+      if(moved<.025)bot.stuckTime=(bot.stuckTime||0)+dt;else bot.stuckTime=0;
+      bot.lastX=pos.x;bot.lastZ=pos.z;
+      if(bot.stuckTime>.72){bot.path=[];bot.pathAt=0;bot.pathCursor=0;bot.pathBias=-(bot.pathBias||1);bot.stuckTime=0;bot.nextThink=0;}
+    }else if(hasSight&&now>bot.nextShot){
+      bot.nextShot=now+(bot.team==='blue'?520:560)+Math.random()*260;
+      const hitChance=Math.max(.24,Math.min(.72,.76-d*.012));
+      const hit=Math.random()<hitChance;
+      const missSpread=hit?0:Math.max(.7,d*.075);
+      const tracerEnd=aim.clone();
+      if(!hit){
+        tracerEnd.x+=(Math.random()-.5)*missSpread*2;
+        tracerEnd.y+=(Math.random()-.5)*missSpread*.65;
+        tracerEnd.z+=(Math.random()-.5)*missSpread*2;
+      }
+      spawnTracer(muzzle,tracerEnd,bot.team==='blue'?0x62c8ff:0xff694f);
+      playSound('gunshot_ak',.22);
+      if(hit&&target.isPlayer&&bot.team===enemyTeam)damagePlayer(GAME_DAMAGE);
+      else if(hit&&target.bot&&target.bot.alive){
+        target.bot.hp=Math.max(0,target.bot.hp-GAME_DAMAGE);
+        if(target.bot.hp<=0){
+          target.bot.alive=false;scene.remove(target.bot.root);target.bot.nextRespawn=Infinity;
+          addKillFeed(bot.team==='blue'?'СОЮЗНИК':'ПРОТИВНИК',bot.weaponName);
+        }
+      }
+    }
+  }
+  // A dead player spectates a surviving CT teammate until the round is decided.
+  if(spectatorMode){
+    if(!spectatorBot||!spectatorBot.alive)spectatorBot=bots.find(b=>b.alive&&b.team===playerTeam)||null;
+    if(spectatorBot){
+      const p=spectatorBot.root.position, a=spectatorBot.root.rotation.y;
+      camera.position.set(p.x-Math.sin(a)*3.2,2.25,p.z-Math.cos(a)*3.2);
+      camera.lookAt(p.x,1.35,p.z);
+    }
+  }
+  const alliesAlive=bots.some(b=>b.alive&&b.team===playerTeam);
+  const enemiesAlive=bots.some(b=>b.alive&&b.team===enemyTeam);
+  if(!enemiesAlive)endRound(true);
+  else if(!alliesAlive&&!playerAlive)endRound(false);
+}
+let previous=performance.now(),hudClock=0;
+function animate(now){
+  requestAnimationFrame(animate);
+  const dt=Math.min((now-previous)/1000,.04);previous=now;
+  if(pauseMenuOpen){renderer.render(scene,camera);return;}
+  updateOnlinePlayers(dt,now);
+  onlineStateClock+=dt;
+  if(onlineStateClock>=.08){
+    onlineStateClock=0;
+    if(matchActive&&!matchEnded&&playerAlive&&!aimLabActive){
+      window.fableOnlineSend?.({type:'state',x:camera.position.x,y:camera.position.y,z:camera.position.z,yaw:camera.rotation.y,pitch:camera.rotation.x,moving:move.forward||move.back||move.left||move.right,eyeHeight:move.crouch?1.12:1.7,crouching:move.crouch,grounded,weapon,health,armor,ammo,reserve,alive:playerAlive});
+    }
+  }
+  if(matchActive&&roundFreezeSeconds>0){
+    roundFreezeSeconds=Math.max(0,roundFreezeSeconds-dt);
+    buySeconds=Math.max(0,buySeconds-dt);
+    if(buyMenuOpen)$('#buyTimer').textContent=formatTime(buySeconds);
+    if(roundFreezeSeconds===0){notify('БОЙ НАЧАЛСЯ');}
+  }else if(matchActive&&buySeconds>0){buySeconds=Math.max(0,buySeconds-dt);if(buyMenuOpen)$('#buyTimer').textContent=formatTime(buySeconds);}
+  if(matchActive&&buySeconds<=0&&buyMenuOpen){closeBuyMenu();notify('ВРЕМЯ ПОКУПКИ ЗАКОНЧИЛОСЬ');}
+  if(aimLabActive&&matchActive&&!matchEnded)updateAimLabTargets(now);
+  if(!spawnEditorActive&&(controls.isLocked||touchControlsActive)&&matchActive&&!matchEnded&&roundFreezeSeconds<=0){
+    const forward=Number(move.forward)-Number(move.back),side=Number(move.right)-Number(move.left);
+    const movingInput=forward!==0||side!==0;
+    const targetMoveBlend=playerAlive&&movingInput?1:0;
+    playerMoveBlend+=(targetMoveBlend-playerMoveBlend)*Math.min(1,dt*(targetMoveBlend?10:7));
+    const speed=(move.crouch?3.1:(move.shift?7.8:5.2))*dt;
+    const len=Math.hypot(forward,side)||1;
+    if(playerAlive){
+      const oldX=camera.position.x,oldZ=camera.position.z;
+      const moving=movingInput;
+      setLoop('footsteps',moving,.32);
+      if(forward)controls.moveForward(forward/len*speed);
+      if(side)controls.moveRight(side/len*speed);
+      if(collides(camera.position.x,oldZ))camera.position.x=oldX;
+      if(collides(camera.position.x,camera.position.z))camera.position.z=oldZ;
+      velocityY-=16*dt;camera.position.y+=velocityY*dt;
+      const floorEye=((selectedMap==='custom'||selectedMap==='dust2')||selectedMap==='dust2'?customMapGroundY(camera.position.x,camera.position.z):0)+(move.crouch?1.12:1.7);
+      if(camera.position.y<floorEye){camera.position.y=floorEye;velocityY=0;grounded=true;}
+      if(grounded)camera.position.y+=(floorEye-camera.position.y)*Math.min(1,dt*16);
+      if(grounded&&moving)playerWalkPhase+=dt*(move.shift?13:move.crouch?6:9);
+      playerStrafeLean+=(side*.035-playerStrafeLean)*Math.min(1,dt*8);
+    }
+    if((mouseFireHeld||touchFireHeld)&&playerAlive)shoot();
+    if(!playerAlive||(!forward&&!side))setLoop('footsteps',false);
+    if(!aimLabActive)updateBots(dt,now);matchSeconds-=dt;
+    if(matchSeconds<=0){if(aimLabActive){matchSeconds=3600;}else if(isOnlineMatch){if(window.fableOnlineIsHost&&!onlineTimeoutSent){onlineTimeoutSent=true;window.fableOnlineSend?.({type:'round_timeout'});}}else endRound(bots.filter(b=>b.alive&&b.team===playerTeam).length+(playerAlive?1:0)>bots.filter(b=>b.alive&&b.team===enemyTeam).length);}
+    // Weapon sway is cosmetic; the camera is never rotated by the firing animation.
+    recoilKick=Math.max(0,recoilKick-dt*(weapon===1?1.15:1.7));
+    recoilSide*=Math.max(0,1-dt*9);recoilRoll*=Math.max(0,1-dt*10);
+    cameraRecoil=Math.max(0,cameraRecoil-dt*.055);shotBloom=Math.max(0,shotBloom-dt*.012);
+    const recoilDelta=cameraRecoil-appliedCameraRecoil;
+    camera.rotation.x=clamp(camera.rotation.x+recoilDelta,-1.35,1.35);appliedCameraRecoil=cameraRecoil;
+    const walkWave=Math.sin(playerWalkPhase),walkDouble=Math.sin(playerWalkPhase*2);
+    const moveBob=playerMoveBlend*(move.crouch ? .012 : .026);
+    const jumpOffset=grounded?0:clamp((camera.position.y-(move.crouch?1.12:1.7))*.035,-.035,.045);
+    gun.position.y=-.12+walkDouble*moveBob*.55+Math.sin(now*.004)*.002-recoilKick*.62-jumpOffset;
+    gun.position.z=recoilKick*.9+Math.abs(walkWave)*playerMoveBlend*.025;
+    gun.position.x=.1+walkWave*moveBob*.45+recoilSide;
+    gun.rotation.x=-recoilKick*1.35+walkDouble*playerMoveBlend*.018;
+    gun.rotation.y=walkWave*playerMoveBlend*.018;
+    gun.rotation.z=recoilRoll-playerStrafeLean*.42+walkWave*playerMoveBlend*.012;
+    arms.position.set(playerStrafeLean*.18,move.crouch?-.10:0,Math.abs(walkWave)*playerMoveBlend*.018);
+    arms.rotation.set(walkDouble*playerMoveBlend*.012,-playerStrafeLean*.18,playerStrafeLean*.65+walkWave*playerMoveBlend*.012);
+    if(inspectTimer>0){
+      inspectTimer=Math.max(0,inspectTimer-dt);
+      const p=1-inspectTimer/1.15;
+      const wave=Math.sin(Math.PI*p);
+      if(weapon===3){
+        knife.rotation.y=wave*.72;
+        knife.rotation.x=-wave*.38;
+        knife.position.y=wave*.12;
+      }else{
+        gun.rotation.y=wave*.62;
+        gun.rotation.x+=wave*.18;
+        gun.rotation.z+=wave*.12;
+        gun.position.x+=wave*.22;
+        gun.position.y+=wave*.10;
+        gun.position.z-=wave*.18;
+      }
+    }else{
+      knife.rotation.set(0,0,0);
+      knife.position.y=0;
+      gun.rotation.y=0;
+    }
+    hudClock+=dt;if(hudClock>.25){hudClock=0;$('#timer').textContent=formatTime(matchSeconds);}
+  }
+  renderer.render(scene,camera);
+}
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();if(renderer.domElement.parentElement===menuCharacterStage)sizeMenuCharacterView();else{renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio||1,touchControlsActive?1:1.25));}});
+hudUpdate();requestAnimationFrame(animate);
+
+
+function purchaseItem(item){
+  if(!buyMenuOpen||!matchActive||item.disabled||buySeconds<=0){
+    $('#buyMessage').textContent='Покупка сейчас недоступна';return;
+  }
+  if(money<item.price){
+    $('#buyMessage').textContent='Не хватает $'+(item.price-money)+' для покупки';return;
+  }
+  if(item.action==='armor'){armor=100;hasHelmet=false;}
+  else if(item.action==='helmet'){armor=100;hasHelmet=true;}
+  else if(item.action==='ak'){
+    ownedWeapons.add(1);persistOwnedWeapons();ammoPools[1]={ammo:30,reserve:90};setWeapon(1);
+  }
+  else if(item.action==='usp'){
+    ownedWeapons.add(2);persistOwnedWeapons();ammoPools[2]={ammo:12,reserve:36};setWeapon(2);
+  }
+  else if(item.action.startsWith('weapon_')){
+    const id=Number(item.action.slice(7)),def=weaponDefs[id];
+    if(!def){ $('#buyMessage').textContent='Оружие пока недоступно';return; }
+    ownedWeapons.add(id);persistOwnedWeapons();ammoPools[id]={ammo:def.mag,reserve:def.reserve};setWeapon(id);
+  }
+  else if(item.action==='ammo'){
+    const pool=ammoPools[weapon],def=weaponDefs[weapon];
+    if(!pool||!def||weapon===3){$('#buyMessage').textContent='Для этого предмета нет боезапаса';return;}
+    if(pool.reserve>=def.reserve){$('#buyMessage').textContent='Запас патронов уже полный';return;}
+    pool.reserve=def.reserve;reserve=pool.reserve;ammo=pool.ammo;
+  }
+  else if(item.action==='medkit'){if(health>=100){$('#buyMessage').textContent='Здоровье уже полное';return;}health=Math.min(100,health+50);}
+  else {$('#buyMessage').textContent='Этот предмет пока не добавлен в игру';return;}
+  money-=item.price;playSound('weapon_buy',.65);
+  $('#buyMessage').textContent='КУПЛЕНО: '+item.name;
+  hudUpdate();renderBuyMenu();
+}
+function openBuyMenu(){
+  if(!matchActive||matchEnded||buySeconds<=0||!playerAlive||buyMenuOpen)return;
+  buyMenuOpen=true;buyMenu.classList.add('open');buyMenu.setAttribute('aria-hidden','false');
+  renderBuyMenu();controls.unlock();menu.style.display='none';hud.style.display='block';
+}
+function closeBuyMenu(){
+  if(!buyMenuOpen)return;
+  buyMenuOpen=false;buyMenu.classList.remove('open');buyMenu.setAttribute('aria-hidden','true');
+  if(matchActive&&!matchEnded&&playerAlive)controls.lock();
+}
+document.querySelector('#buyClose').addEventListener('click',closeBuyMenu);
+document.querySelector('#buyShortcut').addEventListener('click',openBuyMenu);
+document.addEventListener('click',event=>{if(event.target.closest('button'))playSound('menu_click',.3);});
+document.querySelectorAll('.buy-tabs button').forEach(button=>button.addEventListener('click',()=>{
+  buyTab=button.dataset.tab;document.querySelectorAll('.buy-tabs button').forEach(b=>b.classList.toggle('active',b===button));selectedBuyItem=null;renderBuyMenu();
+}));
+document.querySelector('#buyPurchase').addEventListener('click',()=>{if(selectedBuyItem)purchaseItem(selectedBuyItem);});
++(base+ctBonus));}
+function applyBombReward(kind){const amount=kind==='plant'||kind==='defuse'?300:0;if(amount){addMoney(amount);hudUpdate();notify((kind==='plant'?'УСТАНОВКА БОМБЫ':'РАЗМИНИРОВАНИЕ')+' · +
+let velocityY=0, grounded=true, lastShot=0, playerInvulnerableUntil=0;
+let playerMoveBlend=0,playerWalkPhase=0,playerStrafeLean=0;
+let playerAlive=true, spectatorMode=false, spectatorBot=null;
+const move={forward:false,back:false,left:false,right:false,shift:false,crouch:false};
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+let toastTimer=0;
+function notify(s){toast.textContent=s;clearTimeout(toastTimer);toastTimer=setTimeout(()=>toast.textContent='',1800);}
+function addKillFeed(killerName,weaponName){const feed=$('#killFeed');if(!feed)return;const row=document.createElement('div');row.className='kill-row';const killer=document.createElement('b');killer.textContent=killerName;const icon=document.createElement('span');icon.className='kill-weapon';icon.textContent=weaponName==='USP-S'?'◆':'▰';const victim=document.createElement('span');victim.textContent='БОТ';row.append(killer,icon,victim);feed.prepend(row);while(feed.children.length>5)feed.lastElementChild.remove();setTimeout(()=>{row.classList.add('fade');setTimeout(()=>row.remove(),500);},5000);}
+function hudUpdate(){
+  $('#health').textContent=Math.round(health); $('#armor').textContent=Math.round(armor); $('#kills').textContent=aimLabActive?aimLabHits:kills; $('#deaths').textContent=aimLabActive?Math.max(0,aimLabShots-aimLabHits):deaths;
+  $('#ammo').textContent=aimLabActive?'∞':weapon===3?'∞':ammo+' / '+reserve;
+  $('#weaponName').textContent=weaponDefs[weapon].name;
+  $('#timer').textContent=formatTime(matchSeconds);
+  $('#score').textContent=aimLabActive?'AIM LAB':roundsBlue+' : '+roundsRed;$('#round').textContent=aimLabActive?'ТРЕНИРОВКА': 'РАУНД '+roundNumber+' / 24';
+}
+function formatTime(s){const n=Math.max(0,Math.ceil(s));return String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0');}
+const buyItems={
+ gear:[{name:'Бронежилет',price:650,icon:'▰',action:'armor'},{name:'Бронежилет + шлем',price:1000,icon:'⬟',action:'helmet'},{name:'Аптечка',price:500,icon:'+',action:'medkit'}],
+ pistols:[{name:'USP-S',price:200,icon:'◀',action:'usp'},{name:'Glock-18',price:200,icon:'◀',action:'weapon_4'},{name:'Desert Eagle',price:700,icon:'◀',action:'weapon_5'},{name:'Боезапас',price:150,icon:'▤',action:'ammo'}],
+ smg:[{name:'UMP-45',price:1200,icon:'▰',action:'weapon_6'},{name:'MP7',price:1500,icon:'▰',action:'weapon_9'},{name:'P90',price:2350,icon:'▰',action:'weapon_10'}],
+ rifles:[{name:'AK-47',price:2700,icon:'━',action:'ak'},{name:'M4A1-S',price:2900,icon:'━',action:'weapon_7'},{name:'AWP',price:4750,icon:'━',action:'weapon_8'}],
+ grenades:[{name:'Светошумовая граната',price:200,icon:'●',disabled:true},{name:'Дымовая граната',price:300,icon:'●',disabled:true},{name:'Осколочная граната',price:300,icon:'●',disabled:true}]
+};
+const buyMenu=document.querySelector('#buyMenu'),buyGrid=document.querySelector('#buyGrid');
+let buyTab='pistols';
+const shopShapes={
+  'AK-47':'<path d="M12 30h18l7-5h35l9 5h20v7H79l-9 5H42l-8-5H12z"/><path d="M45 42l8 0 4 17-8 0zM75 26l18-3 3 4-17 4z"/>',
+  'M4A1-S':'<path d="M10 31h22l8-5h35l8 5h18v7H79l-7 5H42l-8-5H10z"/><path d="M44 42h9l3 15h-9zM83 28h19v5H83z"/>',
+  'AWP':'<path d="M7 31h25l8-5h43l8 5h13v6H88l-8 5H42l-8-5H7z"/><path d="M45 42h8l4 14h-9zM48 22h28v5H48z"/>',
+  'UMP-45':'<path d="M15 30h18l7-5h28l8 5h18v8H77l-7 5H41l-8-5H15z"/><path d="M45 42h9l3 14h-9z"/>',
+  'MP7':'<path d="M17 29h20l6-5h27l8 5h15v8H77l-7 5H43l-7-5H17z"/><path d="M47 42h8l3 13h-9z"/>',
+  'P90':'<path d="M15 26h70l8 7-8 11H25l-10-7z"/><path d="M45 43h10l4 13H48z"/>',
+  'USP-S':'<path d="M27 29h34l8 4h13v7H69l-8 4H36l-9-5z"/><path d="M40 43h12l3 16H43zM80 31h18v6H80z"/>',
+  'Glock-18':'<path d="M28 29h38l8 5h12v7H71l-8 4H37l-9-5z"/><path d="M41 43h12l3 15H44z"/>',
+  'Desert Eagle':'<path d="M24 27h48l10 7h12v8H76l-8 4H34l-10-6z"/><path d="M42 44h13l4 15H45z"/>'
+};
+let selectedBuyItem=null;
+const buyDescriptions={
+  'USP-S':'Точный стартовый пистолет с глушителем. Подходит для аккуратной стрельбы.','Боезапас':'Пополняет запас патронов для выбранного оружия.','Аптечка':'Восстанавливает здоровье, но не выше 100.',
+  'AK-47':'Мощная автоматическая винтовка. Основное оружие стороны Т.',
+  'Бронежилет':'Защита корпуса от входящего урона.',
+  'Бронежилет + шлем':'Полный комплект защиты головы и корпуса.',
+  'Glock-18':'Стартовый пистолет стороны Т.',
+  'M4A1-S':'Винтовка стороны КТ с глушителем.',
+  'Desert Eagle':'Тяжёлый пистолет с высоким уроном.',
+  'AWP':'Снайперская винтовка для дальних дистанций.'
+};
+function updateBuyPreview(item){
+  selectedBuyItem=item;
+  const shape=shopShapes[item?.name]||'<circle cx="60" cy="36" r="13"/>';
+  $('#buyPreviewSvg').innerHTML='<svg viewBox="0 0 120 70" role="img" aria-label="Изображение '+(item?.name||'предмета')+'"><g fill="currentColor" stroke="#101719" stroke-width="1.5" stroke-linejoin="round">'+shape+'</g></svg>';
+  $('#buyPreviewName').textContent=item?.name||'ВЫБЕРИ ПРЕДМЕТ';
+  $('#buyPreviewCategory').textContent=buyTab==='gear'?'СНАРЯЖЕНИЕ':buyTab==='pistols'?'ПИСТОЛЕТ':buyTab==='rifles'?'ВИНТОВКА':buyTab==='smg'?'ПИСТОЛЕТ-ПУЛЕМЁТ':'ГРАНАТА';
+  $('#buyPreviewType').textContent=item?.disabled?'СКОРО В ИГРЕ':item?.action?'ДОСТУПНО ДЛЯ ПОКУПКИ':'ПРЕДМЕТ';
+  $('#buyPreviewDesc').textContent=buyDescriptions[item?.name]||'Предмет экипировки для матча.';
+  $('#buyPreviewPrice').textContent='$'+(item?.price??0);
+  const stats={
+    'AK-47':['34','30 / 90','ДАЛЬНЯЯ'],'USP-S':['42','12 / 36','СРЕДНЯЯ'],
+    'Glock-18':['25','20 / 120','СРЕДНЯЯ'],'Desert Eagle':['62','7 / 35','ДАЛЬНЯЯ'],
+    'UMP-45':['29','25 / 100','СРЕДНЯЯ'],'MP7':['27','30 / 120','СРЕДНЯЯ'],
+    'P90':['24','50 / 100','СРЕДНЯЯ'],'M4A1-S':['31','25 / 75','ДАЛЬНЯЯ'],
+    'AWP':['90','5 / 30','ДАЛЬНЯЯ'],'Боезапас':['—','ПОПОЛНЕНИЕ','—'],'Аптечка':['+50','—','—']
+  };
+  const stat=stats[item?.name]||['—','—','—'];
+  $('#buyStatDamage').textContent=stat[0];$('#buyStatAmmo').textContent=stat[1];$('#buyStatRange').textContent=stat[2];
+  const purchase=$('#buyPurchase');
+  const activeDef=weaponDefs[weapon];
+  const alreadyFull=(item?.action==='ammo'&&!!ammoPools[weapon]&&!!activeDef&&ammoPools[weapon].reserve>=activeDef.reserve)||(item?.action==='medkit'&&health>=100);
+  purchase.disabled=!item||!!item.disabled||!item.action||money<item.price||buySeconds<=0||alreadyFull;
+  purchase.innerHTML=purchase.disabled?'НЕДОСТУПНО <span>—</span>':'КУПИТЬ <span>↗</span>';
+  document.querySelectorAll('.buy-card').forEach(card=>card.classList.toggle('selected',Number(card.dataset.index)===((buyItems[buyTab]||[]).indexOf(item))));
+}
+function renderBuyMenu(){
+  $('#buyMoney').textContent='$'+money;
+  $('#buyTimer').textContent=formatTime(buySeconds);
+  $('#buyTeamLabel').textContent='СТОРОНА · '+(playerTeam==='blue'?'КТ':'Т');
+  buyGrid.innerHTML='';
+  const items=buyItems[buyTab]||[];
+  items.forEach((item,index)=>{
+    const card=document.createElement('button');
+    const unaffordable=money<item.price;
+    card.className='buy-card';
+    card.dataset.index=String(index);
+    card.disabled=false;
+    card.classList.toggle('coming-soon',!!item.disabled);
+    card.classList.toggle('unaffordable',!item.disabled&&unaffordable);
+    card.setAttribute('aria-label',item.name+' — $'+item.price);
+    const shape=shopShapes[item.name]||'<circle cx="60" cy="36" r="13"/>';
+    card.innerHTML='<span class="slot">'+String(index+1).padStart(2,'0')+'</span><span class="item-name"></span><span class="shop-preview"><svg viewBox="0 0 120 70" role="img" aria-label="Миниатюра"><g fill="currentColor" stroke="#111820" stroke-width="1.5" stroke-linejoin="round">'+shape+'</g></svg></span><span class="price"></span>';
+    card.querySelector('.item-name').textContent=item.name;
+    card.querySelector('.price').textContent='$'+item.price+(unaffordable?' · НЕ ХВАТАЕТ':'');
+    card.addEventListener('click',()=>updateBuyPreview(item));
+    buyGrid.appendChild(card);
+  });
+  const current=items.includes(selectedBuyItem)?selectedBuyItem:(items.find(item=>!item.disabled&&item.action)||items[0]);
+  updateBuyPreview(current||null);
+}
+function saveActiveWeaponAmmo(){
+  if(weapon===3)return;
+  if(!ammoPools[weapon])ammoPools[weapon]={ammo:ammo,reserve:reserve};
+  ammoPools[weapon].ammo=ammo;
+  ammoPools[weapon].reserve=reserve;
+}
+function syncWeaponModels(){
+  akModel.visible=weapon===1;
+  uspModel.visible=weapon===2;
+  for(const [id,model] of Object.entries(extraWeaponModels))model.visible=weapon===Number(id);
+  gun.visible=playerAlive&&weapon!==3;
+  arms.visible=playerAlive;
+  knife.visible=playerAlive&&weapon===3;
+}
+function setWeapon(n){
+  n=Number(n);
+  if(!weaponDefs[n])return;
+  // Switching slots never removes a purchased weapon or grants ownership.
+  if(!aimLabActive&&n!==3&&!ownedWeapons.has(n)){
+    notify('СНАЧАЛА КУПИ ОРУЖИЕ В МАГАЗИНЕ · B');
+    return;
+  }
+  if(weapon!==n&&matchActive)playSound(n===2?'draw_usp':'weapon_switch',.45);
+  saveActiveWeaponAmmo();
+  weapon=n;reloading=false;reloadToken++;if(n!==8)setAwpScope(false);
+  if(n!==3){
+    const def=weaponDefs[n];
+    if(!ammoPools[n])ammoPools[n]={ammo:def.mag,reserve:def.reserve};
+    ammo=ammoPools[n].ammo;
+    reserve=ammoPools[n].reserve;
+  }else{
+    ammo=0;reserve=0;
+  }
+  syncWeaponModels();
+  if(!aimLabActive)window.fableOnlineSend?.({type:'action',action:'weapon',weapon:n});
+  hudUpdate();
+}
+function reload(){
+  const def=weaponDefs[weapon];
+  if(weapon===3||reloading||ammo>=def.mag||reserve<=0||!matchActive)return;
+  reloading=true;const token=++reloadToken;window.fableOnlineSend?.({type:'action',action:'reload',weapon});notify('ПЕРЕЗАРЯДКА');
+  const reloadSounds={1:'reload_ak',4:'reload_glock',5:'reload_deagle',6:'reload_ump45',7:'reload_m4a1s',10:'reload_p90'};
+  const reloadSound=reloadSounds[weapon];
+  if(reloadSound)playSound(reloadSound,.75);
+  setTimeout(()=>{
+    if(token!==reloadToken)return;
+    const count=Math.min(def.mag-ammo,reserve);ammo+=count;reserve-=count;saveActiveWeaponAmmo();reloading=false;hudUpdate();
+  },def.reload);
+}
+function collides(x,z,r=.38){
+  const mapScale=selectedMap==='sandstone'?.78:1;
+  const boundX=selectedMap==='urban'?47.2:38.2*mapScale,boundZ=selectedMap==='urban'?47.2:37.2*mapScale;
+  const minX=-boundX,maxX=boundX,minZ=-boundZ,maxZ=boundZ;
+  if(x<minX+r||x>maxX-r||z<minZ+r||z>maxZ-r)return true;
+  return solids.some(s=>x+r>s.minX&&x-r<s.maxX&&z+r>s.minZ&&z-r<s.maxZ);
+}
+function findBotPath(sx,sz,tx,tz){
+  const cell=1.6,min=-48,count=60,total=count*count;
+  const index=(x,z)=>z*count+x;
+  const coord=(v)=>min+(v+.5)*cell;
+  const sxg=Math.max(0,Math.min(count-1,Math.floor((sx-min)/cell)));
+  const szg=Math.max(0,Math.min(count-1,Math.floor((sz-min)/cell)));
+  const start=index(sxg,szg),parent=new Int32Array(total);parent.fill(-2);
+  const queue=new Int32Array(total);let head=0,tail=0,goal=-1;
+  queue[tail++]=start;parent[start]=-1;
+  const dirs=[[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[1,-1],[-1,1],[1,1]];
+  while(head<tail){
+    const cur=queue[head++],cx=cur%count,cz=Math.floor(cur/count),wx=coord(cx),wz=coord(cz);
+    if(Math.hypot(wx-tx,wz-tz)<=2.35){goal=cur;break;}
+    for(const [ox,oz] of dirs){
+      const nx=cx+ox,nz=cz+oz;if(nx<0||nz<0||nx>=count||nz>=count)continue;
+      const ni=index(nx,nz);if(parent[ni]!==-2)continue;
+      const px=coord(nx),pz=coord(nz);
+      if(collides(px,pz,.43))continue;
+      if(ox&&oz&&(collides(coord(cx+ox),wz,.43)||collides(wx,coord(cz+oz),.43)))continue;
+      parent[ni]=cur;queue[tail++]=ni;
+    }
+  }
+  if(goal<0)return [];
+  const route=[];for(let at=goal;at!==start&&at>=0;at=parent[at])route.push({x:coord(at%count),z:coord(Math.floor(at/count))});
+  route.reverse();return route;
+}
+function respawnPlayer(){
+  const occupied=bots.filter(b=>b.alive&&b.team===playerTeam).map(b=>({x:b.root.position.x,z:b.root.position.z}));
+  const p=chooseSpawn(playerTeam,null,occupied);camera.position.set(p[0],playerSpawnY(p[0],p[1]),p[1]);velocityY=0;grounded=true;health=100;armor=0;
+  playerInvulnerableUntil=performance.now()+2200;hudUpdate();notify('ВОЗРОЖДЕНИЕ');
+}
+function damagePlayer(amount,killerId=null){
+  if(!playerAlive||performance.now()<playerInvulnerableUntil||!matchActive)return;
+  playSound('player_hit',.65);
+  const absorbed=Math.min(armor,amount*.65);
+  armor=Math.round(Math.max(0,armor-absorbed));
+  health=Math.round(Math.max(0,health-(amount-absorbed)));hudUpdate();
+  if(health===0){
+    deaths++;playerAlive=false;spectatorMode=true;
+    playSound('player_death',.55);
+    gun.visible=false;arms.visible=false;knife.visible=false;
+    spectatorBot=bots.find(b=>b.alive&&b.team===playerTeam)||null;
+    notify('ВЫ УБИТЫ — РЕЖИМ НАБЛЮДАТЕЛЯ');
+    window.fableOnlineSend?.({type:'death',killerId});
+    hudUpdate();
+  }
+}
+function killBot(bot){
+  if(!bot.alive)return;bot.alive=false;scene.remove(bot.root);kills++;money+=300;hudUpdate();
+  notify('УБИЙСТВО · +$300');
+  addKillFeed('ВЫ',weaponDefs[weapon]?.name||'AK-47');
+  notify('ПРОТИВНИК УСТРАНЁН');
+  bot.nextRespawn=Infinity;
+}
+function clearShot(from,to){
+  // Проверяем отрезок выстрела по реальным мировым границам всех твёрдых
+  // объектов карты. Box3 учитывает масштаб mapRoot и не зависит от Raycaster.
+  const delta=new THREE.Vector3().subVectors(to,from);
+  const distance=delta.length();
+  if(distance<0.05)return true;
+  const ray=new THREE.Ray(from,delta.multiplyScalar(1/distance));
+  const box=new THREE.Box3();
+  const hitPoint=new THREE.Vector3();
+  for(const solid of solids){
+    const mesh=solid.mesh;
+    mesh.updateWorldMatrix(true,false);
+    box.setFromObject(mesh);
+    if(!box.isEmpty()&&ray.intersectBox(box,hitPoint)){
+      const hitDistance=from.distanceTo(hitPoint);
+      // Не считаем касание самой цели/последних сантиметров препятствием.
+      if(hitDistance>0.08&&hitDistance<distance-0.18)return false;
+    }
+  }
+  return true;
+}
+function shoot(){
+  if((!controls.isLocked&&!touchControlsActive)||!matchActive||matchEnded||!playerAlive||roundFreezeSeconds>0)return;
+  if(aimLabActive){aimLabShoot();return;}
+  const now=performance.now(),def=weaponDefs[weapon];
+  if(now-lastShot<def.delay||reloading)return;
+  lastShot=now;
+  window.fableOnlineSend?.({type:'action',action:'fire'});
+  if(weapon!==3){
+    const rifle=[1,6,7,9,10].includes(weapon),sniper=weapon===8,heavy=weapon===5;
+    recoilKick=Math.min(recoilKick+(sniper?.11:rifle?.075:heavy?.085:.035),.30);
+    recoilSide+=(Math.random()-.5)*(rifle?.035:heavy?.028:.014);
+    recoilRoll+=(Math.random()-.5)*.018;
+    cameraRecoil=Math.min(cameraRecoil+(sniper?.028:rifle?.014:heavy?.018:.006),.16);
+    shotBloom=Math.min(shotBloom+(sniper?.0004:rifle?.0032:heavy?.004:.0012),.025);
+  }
+  if(weapon===3){
+    playSound('knife_swing',.65);
+    const candidates=bots.filter(b=>b.alive&&b.team===enemyTeam);
+    const target=candidates.map(b=>({b,d:camera.position.distanceTo(b.root.position)})).filter(o=>o.d<2.7).sort((a,b)=>a.d-b.d)[0];
+    if(target){target.b.hp=Math.max(0,target.b.hp-GAME_DAMAGE);if(target.b.hp<=0)killBot(target.b);else notify('ПОПАДАНИЕ');}else notify('СЛИШКОМ ДАЛЕКО');
+    knife.rotation.x=-.8;setTimeout(()=>knife.rotation.x=0,130);return;
+  }
+  if(ammo<=0){notify('НЕТ ПАТРОНОВ — НАЖМИ R');return;}
+  const shotSounds={1:'gunshot_ak',2:'gunshot_usp',4:'gunshot_glock',5:'gunshot_deagle',6:'gunshot_ump45',7:'gunshot_m4a1s',10:'gunshot_p90'};
+  const shotSound=shotSounds[weapon];
+  if(shotSound)playSound(shotSound,.72);
+  ammo--;saveActiveWeaponAmmo();hudUpdate();
+  const airbornePenalty=grounded?0:0.03;
+  const spread=def.spread+shotBloom+airbornePenalty;
+  // Randomized shot dispersion grows during sustained fire and settles after a pause.
+  raycaster.setFromCamera(new THREE.Vector2((Math.random()-.5)*spread,(Math.random()-.5)*spread),camera);
+  raycaster.far=140;
+  const parts=[];for(const b of bots)if(b.alive)b.root.traverse(o=>{if(o.isMesh)parts.push(o);});
+  const remoteParts=[];for(const remote of remotePlayers.values())remote.root.traverse(o=>{if(o.isMesh)remoteParts.push(o);});
+  const hits=raycaster.intersectObjects([...parts,...remoteParts,...solids.map(s=>s.mesh)],false);
+  const tracerStart=raycaster.ray.origin.clone();
+  const tracerEnd=hits.length?hits[0].point.clone():tracerStart.clone().add(raycaster.ray.direction.clone().multiplyScalar(140));
+  spawnTracer(tracerStart,tracerEnd,0xffd36a);
+  if(hits.length){
+    const hit=hits[0];
+    const remoteTarget=hit.object.userData.playerId;
+    if(remoteTarget&&remoteTarget!==window.fableOnlinePlayerId){
+      const zone=hit.object===remotePlayers.get(remoteTarget)?.root.children[1]?'head':'body';
+      const damage=weapon===8?100:Math.max(1,Math.round(GAME_DAMAGE*(zone==='head'?2:1)));
+      window.fableOnlineSend?.({type:'action',action:'hit',targetId:remoteTarget,damage,weapon,zone});
+      notify('ПОПАДАНИЕ ПО ИГРОКУ');
+    }
+    const bot=bots.find(b=>b.alive&&b.root.getObjectById(hit.object.id));
+    if(bot){
+      if(bot.team===playerTeam){}
+      else {
+        const zone=hit.object.userData.hitZone||'body';
+        if(zone==='head')playSound('headshot',.32);
+        const zoneMultiplier=zone==='head'?3:zone==='legs'?.75:1;
+        // Все виды оружия используют одинаковый базовый урон; зона попадания даёт общий множитель.
+        const dealt=weapon===8?100:Math.max(1,Math.round(GAME_DAMAGE*zoneMultiplier));
+        bot.hp=Math.max(0,bot.hp-dealt);
+        if(bot.hp<=0)killBot(bot);
+      }
+    }
+  }
+  // Recoil moves the weapon model only; camera orientation remains controlled by mouse input.
+}
+async function startMatch(){
+  if((selectedMap==='custom'||selectedMap==='dust2')){
+    try{notify(selectedMap==='dust2'?'ЗАГРУЗКА CS DUST 2…':'ЗАГРУЗКА ПОЛЬЗОВАТЕЛЬСКОЙ КАРТЫ…');await loadCustomMap();}
+    catch(error){console.error(error);notify('ОШИБКА КАРТЫ: '+error.message);throw error;}
+  }
+  setLoop('menu_music',false);
+  aimLabActive=selectedMap==='aimlab';aimLabShots=0;aimLabHits=0;aimLabLastShot=0;aimLabWeaponIndex=0;
+  kills=0;deaths=0;health=100;armor=0;money=800;buySeconds=aimLabActive?0:15;roundFreezeSeconds=aimLabActive?0:6;hasHelmet=false;resetRoundAmmo(true);setWeapon(aimLabActive?1:2);playerAlive=true;spectatorMode=false;spectatorBot=null;gun.visible=!aimLabActive&&weapon!==3;arms.visible=!aimLabActive;knife.visible=!aimLabActive&&weapon===3;matchSeconds=aimLabActive?3600:100;matchEnded=false;matchActive=true;roundNumber=1;roundsBlue=0;roundsRed=0;
+  camera.rotation.order='YXZ';camera.rotation.set(0,0,0,'YXZ');recoilKick=0;recoilSide=0;recoilRoll=0;cameraRecoil=0;appliedCameraRecoil=0;shotBloom=0;
+  const p=assignRoundSpawns();camera.position.set(p[0],1.7,p[1]);hudUpdate();playSound('round_start',.8);
+  if(aimLabActive){createAimLabPanel();for(const t of aimLabTargets)resetAimLabTarget(t);notify('AIM LAB · ПОПАДАЙ ПО СВЕТЯЩИМСЯ СФЕРАМ');}else{clearAimLabPanel();notify('ЗАКУПКА · СТАРТ ЧЕРЕЗ 6 СЕКУНД');}
+  menu.style.display='none';hud.style.display='block';enterGameplay();
+}
+window.rebornStartMatch=startMatch;
+function onlineApplyRoundEnd(data){
+  if(!isOnlineMatch||!matchActive)return;
+  matchActive=false;onlineTimeoutSent=false;roundsBlue=Number(data.score?.CT)||0;roundsRed=Number(data.score?.T)||0;
+  hudUpdate();playSound('round_lose',.65);notify(data.winner?(data.winner===(playerTeam==='blue'?'CT':'T')?'РАУНД ЗА ВАМИ':'РАУНД ЗА ПРОТИВНИКОМ'):'НИЧЬЯ В РАУНДЕ');
+  if(roundsBlue>=13||roundsRed>=13){endMatch(playerTeam==='blue'?roundsBlue>roundsRed:roundsRed>roundsBlue);return;}
+  if(window.fableOnlineIsHost)setTimeout(()=>window.fableOnlineSend?.({type:'next_round'}),2300);
+}
+function onlineApplyRoundStart(data){
+  if(!isOnlineMatch)return;
+  roundNumber=Number(data.round)||roundNumber+1;roundsBlue=Number(data.score?.CT)||0;roundsRed=Number(data.score?.T)||0;
+  health=100;armor=0;buySeconds=15;roundFreezeSeconds=6;matchSeconds=100;playerAlive=true;spectatorMode=false;spectatorBot=null;onlineTimeoutSent=false;
+  resetRoundAmmo();setWeapon(weapon);gun.visible=weapon!==3;arms.visible=true;knife.visible=weapon===3;
+  const p=assignRoundSpawns();camera.position.set(p[0],1.7,p[1]);playerInvulnerableUntil=performance.now()+1800;matchActive=true;matchEnded=false;hudUpdate();enterGameplay();notify('РАУНД '+roundNumber+' · ЗАКУПКА');
+}
+window.rebornOnlineRoundEnd=onlineApplyRoundEnd;window.rebornOnlineRoundStart=onlineApplyRoundStart;
+function endRound(won){
+  if(isOnlineMatch||!matchActive||matchEnded)return;matchActive=false;
+  if(won){if(playerTeam==='blue')roundsBlue++;else roundsRed++;}else{if(playerTeam==='blue')roundsRed++;else roundsBlue++;}
+  const roundReward=won?2300:1400;money+=roundReward;
+  hudUpdate();playSound(won?'round_win':'round_lose',.8);notify((won?'РАУНД ЗА ВАМИ':'РАУНД ЗА ПРОТИВНИКОМ')+' · +$'+roundReward);
+  if(roundsBlue>=13||roundsRed>=13){endMatch(playerTeam==='blue'?roundsBlue>roundsRed:roundsRed>roundsBlue);return;}
+  roundNumber++;setTimeout(()=>{if(matchEnded)return;health=100;armor=0;buySeconds=15;roundFreezeSeconds=6;resetRoundAmmo();setWeapon(weapon);playerAlive=true;spectatorMode=false;spectatorBot=null;gun.visible=weapon!==3;arms.visible=true;knife.visible=weapon===3;kills=0;matchSeconds=100;const p=assignRoundSpawns();camera.position.set(p[0],1.7,p[1]);playerInvulnerableUntil=performance.now()+1800;matchActive=true;hudUpdate();enterGameplay();notify('ЗАКУПКА · СТАРТ ЧЕРЕЗ 6 СЕКУНД');},2200);
+}
+function endMatch(won){
+  if(matchEnded)return;matchEnded=true;matchActive=false;clearAimLabPanel();playSound(won?'round_win':'round_lose',.9);notify(won?'ПОБЕДА В МАТЧЕ':'ПОРАЖЕНИЕ');
+  setTimeout(()=>{controls.unlock();setLoop('menu_music',true,.35);menu.style.display='grid';$('#menuTitle').textContent=won?'ПОБЕДА':'МАТЧ ОКОНЧЕН';$('#menuText').textContent='Результат: '+kills+' фрагов · '+deaths+' смертей. Нажми, чтобы сыграть ещё раз.';},1200);
+}
+function openExitConfirm(){
+  if(!matchActive||matchEnded||exitConfirmOpen)return;
+  exitConfirmOpen=true;pauseMenuOpen=true;mouseFireHeld=false;touchFireHeld=false;
+  move.forward=move.back=move.left=move.right=move.shift=move.crouch=false;
+  const dialog=$('#exitConfirm');dialog.classList.add('visible');dialog.setAttribute('aria-hidden','false');
+  if(controls.isLocked)controls.unlock();
+}
+function closeExitConfirm(){
+  if(!exitConfirmOpen)return;
+  exitConfirmOpen=false;pauseMenuOpen=false;
+  const dialog=$('#exitConfirm');dialog.classList.remove('visible');dialog.setAttribute('aria-hidden','true');
+  if(matchActive&&!matchEnded&&playerAlive)enterGameplay();
+}
+function confirmExitMatch(){
+  exitConfirmOpen=false;pauseMenuOpen=false;matchActive=false;matchEnded=true;clearAimLabPanel();buyMenuOpen=false;
+  $('#exitConfirm').classList.remove('visible');$('#exitConfirm').setAttribute('aria-hidden','true');
+  $('#buyMenu').classList.remove('open');$('#buyMenu').setAttribute('aria-hidden','true');
+  controls.unlock();setLoop('menu_music',true,.35);hud.style.display='none';menu.style.display='grid';
+  $('#menuTitle').innerHTML='МАТЧ <em>ЗАВЕРШЁН</em>';
+  $('#menuText').textContent='Ты покинул матч. Нажми «Играть», чтобы начать новый.';
+  
+}
+$('#exitContinue').addEventListener('click',closeExitConfirm);
+$('#exitLeave').addEventListener('click',confirmExitMatch);
+$('#pauseSettings').addEventListener('click',()=>{
+  const modal=$('#settingsModal');
+  modal.classList.add('visible');modal.setAttribute('aria-hidden','false');
+});
+
+controls.addEventListener('lock',()=>{setLoop('menu_music',false);menu.style.display='none';hud.style.display='block';});
+controls.addEventListener('unlock',()=>{setLoop('footsteps',false);if(buyMenuOpen||exitConfirmOpen)return;if(!matchEnded&&!matchActive){leaveGameplayTouchUI();setLoop('menu_music',true,.35);menu.style.display='grid';hud.style.display='none';}});
+addEventListener('keydown',e=>{
+  if(e.code==='F6'){if(!e.repeat)toggleSpawnEditor();return;}
+  if(spawnEditorActive)return;
+  if(e.code==='KeyW')move.forward=true;if(e.code==='KeyS')move.back=true;
+  if(e.code==='KeyA')move.left=true;if(e.code==='KeyD')move.right=true;
+  if(e.code==='ShiftLeft'||e.code==='ShiftRight')move.shift=true;
+  if(e.code==='KeyC')move.crouch=true;
+  if(e.code==='Space'&&grounded&&controls.isLocked&&roundFreezeSeconds<=0){playSound('jump',.55);velocityY=6.2;grounded=false;}
+  if(e.code==='KeyB'){if(buyMenuOpen)closeBuyMenu();else openBuyMenu();return;}
+  if(e.code==='Escape'&&buyMenuOpen){e.preventDefault();closeBuyMenu();return;}
+  if(e.code==='Escape'&&matchActive&&!matchEnded){e.preventDefault();e.stopImmediatePropagation();openExitConfirm();return;}
+  if(e.code==='KeyR')reload();
+  if(e.code==='KeyF'&&controls.isLocked&&matchActive&&playerAlive&&!buyMenuOpen&&inspectTimer<=0)inspectTimer=1.15;
+  if(e.code==='Digit1')setWeapon(1);
+  if(e.code==='Digit2')setWeapon(2);if(e.code==='Digit3')setWeapon(3);
+  if(e.code==='Digit4')setWeapon(4);if(e.code==='Digit5')setWeapon(5);
+  if(e.code==='Digit6')setWeapon(6);if(e.code==='Digit7')setWeapon(7);if(e.code==='Digit8')setWeapon(8);
+  if(e.code==='Digit9')setWeapon(9);if(e.code==='Digit0')setWeapon(10);
+});
+addEventListener('keyup',e=>{
+  if(e.code==='KeyW')move.forward=false;if(e.code==='KeyS')move.back=false;
+  if(e.code==='KeyA')move.left=false;if(e.code==='KeyD')move.right=false;
+  if(e.code==='ShiftLeft'||e.code==='ShiftRight')move.shift=false;
+  if(e.code==='KeyC')move.crouch=false;
+});
+addEventListener('mousedown',e=>{
+  if(e.button===2){if(weapon===8)setAwpScope(true);return;}
+  if(e.button!==0)return;
+  mouseFireHeld=true;
+  shoot();
+});
+addEventListener('mouseup',e=>{if(e.button===0)mouseFireHeld=false;if(e.button===2)setAwpScope(false);});
+addEventListener('blur',()=>{mouseFireHeld=false;});
+document.addEventListener('pointerlockchange',()=>{if(!controls.isLocked)mouseFireHeld=false;});
+function updateBots(dt,now){
+  if(roundFreezeSeconds>0)return;
+  const living=bots.filter(b=>b.alive);
+  // Solid body separation: resolve overlap several times before AI movement.
+  const bodyGap=1.02;
+  for(let pass=0;pass<3;pass++){
+    for(let i=0;i<living.length;i++)for(let j=i+1;j<living.length;j++){
+      const a=living[i].root.position,b=living[j].root.position;
+      let dx=b.x-a.x,dz=b.z-a.z,d=Math.hypot(dx,dz);
+      if(d>=bodyGap)continue;
+      if(d<.001){dx=(i%2?1:-1);dz=(j%2?1:-1);d=Math.hypot(dx,dz);}
+      const overlap=bodyGap-d,ux=dx/d,uz=dz/d;
+      const ax=a.x-ux*overlap*.5,az=a.z-uz*overlap*.5;
+      const bx=b.x+ux*overlap*.5,bz=b.z+uz*overlap*.5;
+      const canA=!collides(ax,az,.42),canB=!collides(bx,bz,.42);
+      if(canA&&canB){a.x=ax;a.z=az;b.x=bx;b.z=bz;}
+      else if(canA){a.x-=ux*overlap;a.z-=uz*overlap;}
+      else if(canB){b.x+=ux*overlap;b.z+=uz*overlap;}
+    }
+  }
+  for(const bot of bots){
+    if(!bot.alive)continue;
+    const pos=bot.root.position;
+    let target=null,dist=Infinity;
+    if(bot.team!==playerTeam){
+      if(playerAlive){
+        target={position:camera.position,isPlayer:true};
+        dist=Math.hypot(camera.position.x-pos.x,camera.position.z-pos.z);
+      }
+      for(const ally of living){
+        if(!ally.alive||ally.team!==playerTeam)continue;
+        const d=Math.hypot(ally.root.position.x-pos.x,ally.root.position.z-pos.z);
+        if(d<dist){dist=d;target={position:ally.root.position,bot:ally};}
+      }
+    }else{
+      // CT teammates hunt only red-team bots; never treat the player as an enemy or follow target.
+      for(const enemy of living){
+        if(enemy===bot||!enemy.alive||enemy.team===bot.team)continue;
+        const d=Math.hypot(enemy.root.position.x-pos.x,enemy.root.position.z-pos.z);
+        if(d<dist){dist=d;target={position:enemy.root.position,bot:enemy};}
+      }
+    }
+    // Цель каждый кадр выбирается по ближайшему противнику; фиксированных маршрутных точек нет.
+    bot.phase+=dt*7;
+    const combatRange=40;
+    const movingBot=dist>combatRange;
+    if(bot.mixer){bot.mixer.update(dt);setTeamCharacterAnimation(bot,movingBot?'run':'idle');}
+    const stride=movingBot?Math.sin(bot.phase)*.52:0;
+    bot.legs[0].rotation.x=stride;bot.legs[1].rotation.x=-stride;
+    bot.feet[0].rotation.x=-stride*.42;bot.feet[1].rotation.x=stride*.42;
+    bot.arms[0].rotation.x=-stride*.48;bot.arms[1].rotation.x=stride*.48;
+    bot.torso.position.y=1.28+(movingBot?Math.abs(Math.sin(bot.phase*2))*.035:0);
+    bot.chest.position.y=1.42+(movingBot?Math.abs(Math.sin(bot.phase*2))*.035:0);
+    bot.head.position.y=1.88+(movingBot?Math.abs(Math.sin(bot.phase*2))*.035:0);
+    if(!target)continue;
+    const dx=target.position.x-pos.x,dz=target.position.z-pos.z,d=Math.hypot(dx,dz);
+    // Rebuild a compact grid route when needed; target motion alone does not force a full search every frame.
+    if(now>bot.pathAt||!bot.path.length||!bot.pathTarget||Math.hypot(target.position.x-bot.pathTarget.x,target.position.z-bot.pathTarget.z)>2.2){
+      bot.path=findBotPath(pos.x,pos.z,target.position.x,target.position.z);
+      bot.pathTarget={x:target.position.x,z:target.position.z};bot.pathCursor=0;bot.pathAt=now+620+(bot.index%4)*75;
+    }
+    while(bot.pathCursor<bot.path.length&&Math.hypot(bot.path[bot.pathCursor].x-pos.x,bot.path[bot.pathCursor].z-pos.z)<1.05)bot.pathCursor++;
+    const waypoint=bot.path[bot.pathCursor]||target.position;
+    const moveDx=waypoint.x-pos.x,moveDz=waypoint.z-pos.z;
+    bot.root.rotation.y=Math.atan2(dx,dz);
+    const muzzle=pos.clone().add(new THREE.Vector3(Math.sin(bot.root.rotation.y)*.48,1.55,Math.cos(bot.root.rotation.y)*.48));
+    const aim=target.position.clone?target.position.clone():new THREE.Vector3(target.position.x,1.25,target.position.z);
+    aim.y=target.isPlayer?camera.position.y:1.25;
+    const hasSight=clearShot(muzzle,aim);
+    if(d>combatRange||!hasSight){
+      const waypointDistance=Math.hypot(moveDx,moveDz);
+      const step=Math.min(4.6*dt,Math.max(.12,waypointDistance-.48));
+      const baseAngle=Math.atan2(moveDx,moveDz);
+      if(now>(bot.nextThink||0)){
+        bot.nextThink=now+850+Math.random()*900;
+        bot.pathBias=Math.random()<.5?-1:1;
+      }
+      // Бот сам выбирает направление обхода: проверяет несколько углов,
+      // избегает стен и союзников, но продолжает двигаться к выбранному врагу.
+      const bias=bot.pathBias||1;
+      const offsets=[0,bias*.42,-bias*.42,bias*.88,-bias*.88,bias*1.35,-bias*1.35,bias*2.05,-bias*2.05,bias*2.7,-bias*2.7,Math.PI];
+      let best=null,bestScore=Infinity;
+      for(const offset of offsets){
+        const angle=baseAngle+offset;
+        const vx=Math.sin(angle),vz=Math.cos(angle);
+        const nx=pos.x+vx*step,nz=pos.z+vz*step;
+        if(collides(nx,nz,.38))continue;
+        let crowdPenalty=0,blocked=false;
+        for(const other of living){
+          if(other===bot||!other.alive)continue;
+          const od=Math.hypot(nx-other.root.position.x,nz-other.root.position.z);
+          const current=Math.hypot(pos.x-other.root.position.x,pos.z-other.root.position.z);
+          if(od<1.02&&(current>=1.02||od<current-.005)){blocked=true;break;}
+          if(od<1.35)crowdPenalty+=(1.35-od)*1.8;
+        }
+        if(blocked)continue;
+        const remaining=Math.hypot(waypoint.x-nx,waypoint.z-nz);
+        const score=remaining+Math.abs(offset)*.38+crowdPenalty+Math.random()*.035;
+        if(score<bestScore){bestScore=score;best=[nx,nz];}
+      }
+      if(best){pos.x=best[0];pos.z=best[1];}
+      else{
+        bot.path=[];bot.pathAt=0;bot.pathBias=-(bot.pathBias||1);
+        const angle=baseAngle+(bot.pathBias||1)*Math.PI/2;
+        const nx=pos.x+Math.sin(angle)*step,nz=pos.z+Math.cos(angle)*step;
+        const teammateClear=living.every(other=>other===bot||!other.alive||Math.hypot(nx-other.root.position.x,nz-other.root.position.z)>=1.02);
+        if(!collides(nx,nz,.42)&&teammateClear)pos.set(nx,0,nz);
+      }
+      const moved=Math.hypot(pos.x-bot.lastX,pos.z-bot.lastZ);
+      if(moved<.025)bot.stuckTime=(bot.stuckTime||0)+dt;else bot.stuckTime=0;
+      bot.lastX=pos.x;bot.lastZ=pos.z;
+      if(bot.stuckTime>.72){bot.path=[];bot.pathAt=0;bot.pathCursor=0;bot.pathBias=-(bot.pathBias||1);bot.stuckTime=0;bot.nextThink=0;}
+    }else if(hasSight&&now>bot.nextShot){
+      bot.nextShot=now+(bot.team==='blue'?520:560)+Math.random()*260;
+      const hitChance=Math.max(.24,Math.min(.72,.76-d*.012));
+      const hit=Math.random()<hitChance;
+      const missSpread=hit?0:Math.max(.7,d*.075);
+      const tracerEnd=aim.clone();
+      if(!hit){
+        tracerEnd.x+=(Math.random()-.5)*missSpread*2;
+        tracerEnd.y+=(Math.random()-.5)*missSpread*.65;
+        tracerEnd.z+=(Math.random()-.5)*missSpread*2;
+      }
+      spawnTracer(muzzle,tracerEnd,bot.team==='blue'?0x62c8ff:0xff694f);
+      playSound('gunshot_ak',.22);
+      if(hit&&target.isPlayer&&bot.team===enemyTeam)damagePlayer(GAME_DAMAGE);
+      else if(hit&&target.bot&&target.bot.alive){
+        target.bot.hp=Math.max(0,target.bot.hp-GAME_DAMAGE);
+        if(target.bot.hp<=0){
+          target.bot.alive=false;scene.remove(target.bot.root);target.bot.nextRespawn=Infinity;
+          addKillFeed(bot.team==='blue'?'СОЮЗНИК':'ПРОТИВНИК',bot.weaponName);
+        }
+      }
+    }
+  }
+  // A dead player spectates a surviving CT teammate until the round is decided.
+  if(spectatorMode){
+    if(!spectatorBot||!spectatorBot.alive)spectatorBot=bots.find(b=>b.alive&&b.team===playerTeam)||null;
+    if(spectatorBot){
+      const p=spectatorBot.root.position, a=spectatorBot.root.rotation.y;
+      camera.position.set(p.x-Math.sin(a)*3.2,2.25,p.z-Math.cos(a)*3.2);
+      camera.lookAt(p.x,1.35,p.z);
+    }
+  }
+  const alliesAlive=bots.some(b=>b.alive&&b.team===playerTeam);
+  const enemiesAlive=bots.some(b=>b.alive&&b.team===enemyTeam);
+  if(!enemiesAlive)endRound(true);
+  else if(!alliesAlive&&!playerAlive)endRound(false);
+}
+let previous=performance.now(),hudClock=0;
+function animate(now){
+  requestAnimationFrame(animate);
+  const dt=Math.min((now-previous)/1000,.04);previous=now;
+  if(pauseMenuOpen){renderer.render(scene,camera);return;}
+  updateOnlinePlayers(dt,now);
+  onlineStateClock+=dt;
+  if(onlineStateClock>=.08){
+    onlineStateClock=0;
+    if(matchActive&&!matchEnded&&playerAlive&&!aimLabActive){
+      window.fableOnlineSend?.({type:'state',x:camera.position.x,y:camera.position.y,z:camera.position.z,yaw:camera.rotation.y,pitch:camera.rotation.x,moving:move.forward||move.back||move.left||move.right,eyeHeight:move.crouch?1.12:1.7,crouching:move.crouch,grounded,weapon,health,armor,ammo,reserve,alive:playerAlive});
+    }
+  }
+  if(matchActive&&roundFreezeSeconds>0){
+    roundFreezeSeconds=Math.max(0,roundFreezeSeconds-dt);
+    buySeconds=Math.max(0,buySeconds-dt);
+    if(buyMenuOpen)$('#buyTimer').textContent=formatTime(buySeconds);
+    if(roundFreezeSeconds===0){notify('БОЙ НАЧАЛСЯ');}
+  }else if(matchActive&&buySeconds>0){buySeconds=Math.max(0,buySeconds-dt);if(buyMenuOpen)$('#buyTimer').textContent=formatTime(buySeconds);}
+  if(matchActive&&buySeconds<=0&&buyMenuOpen){closeBuyMenu();notify('ВРЕМЯ ПОКУПКИ ЗАКОНЧИЛОСЬ');}
+  if(aimLabActive&&matchActive&&!matchEnded)updateAimLabTargets(now);
+  if(!spawnEditorActive&&(controls.isLocked||touchControlsActive)&&matchActive&&!matchEnded&&roundFreezeSeconds<=0){
+    const forward=Number(move.forward)-Number(move.back),side=Number(move.right)-Number(move.left);
+    const movingInput=forward!==0||side!==0;
+    const targetMoveBlend=playerAlive&&movingInput?1:0;
+    playerMoveBlend+=(targetMoveBlend-playerMoveBlend)*Math.min(1,dt*(targetMoveBlend?10:7));
+    const speed=(move.crouch?3.1:(move.shift?7.8:5.2))*dt;
+    const len=Math.hypot(forward,side)||1;
+    if(playerAlive){
+      const oldX=camera.position.x,oldZ=camera.position.z;
+      const moving=movingInput;
+      setLoop('footsteps',moving,.32);
+      if(forward)controls.moveForward(forward/len*speed);
+      if(side)controls.moveRight(side/len*speed);
+      if(collides(camera.position.x,oldZ))camera.position.x=oldX;
+      if(collides(camera.position.x,camera.position.z))camera.position.z=oldZ;
+      velocityY-=16*dt;camera.position.y+=velocityY*dt;
+      const floorEye=((selectedMap==='custom'||selectedMap==='dust2')||selectedMap==='dust2'?customMapGroundY(camera.position.x,camera.position.z):0)+(move.crouch?1.12:1.7);
+      if(camera.position.y<floorEye){camera.position.y=floorEye;velocityY=0;grounded=true;}
+      if(grounded)camera.position.y+=(floorEye-camera.position.y)*Math.min(1,dt*16);
+      if(grounded&&moving)playerWalkPhase+=dt*(move.shift?13:move.crouch?6:9);
+      playerStrafeLean+=(side*.035-playerStrafeLean)*Math.min(1,dt*8);
+    }
+    if((mouseFireHeld||touchFireHeld)&&playerAlive)shoot();
+    if(!playerAlive||(!forward&&!side))setLoop('footsteps',false);
+    if(!aimLabActive)updateBots(dt,now);matchSeconds-=dt;
+    if(matchSeconds<=0){if(aimLabActive){matchSeconds=3600;}else if(isOnlineMatch){if(window.fableOnlineIsHost&&!onlineTimeoutSent){onlineTimeoutSent=true;window.fableOnlineSend?.({type:'round_timeout'});}}else endRound(bots.filter(b=>b.alive&&b.team===playerTeam).length+(playerAlive?1:0)>bots.filter(b=>b.alive&&b.team===enemyTeam).length);}
+    // Weapon sway is cosmetic; the camera is never rotated by the firing animation.
+    recoilKick=Math.max(0,recoilKick-dt*(weapon===1?1.15:1.7));
+    recoilSide*=Math.max(0,1-dt*9);recoilRoll*=Math.max(0,1-dt*10);
+    cameraRecoil=Math.max(0,cameraRecoil-dt*.055);shotBloom=Math.max(0,shotBloom-dt*.012);
+    const recoilDelta=cameraRecoil-appliedCameraRecoil;
+    camera.rotation.x=clamp(camera.rotation.x+recoilDelta,-1.35,1.35);appliedCameraRecoil=cameraRecoil;
+    const walkWave=Math.sin(playerWalkPhase),walkDouble=Math.sin(playerWalkPhase*2);
+    const moveBob=playerMoveBlend*(move.crouch ? .012 : .026);
+    const jumpOffset=grounded?0:clamp((camera.position.y-(move.crouch?1.12:1.7))*.035,-.035,.045);
+    gun.position.y=-.12+walkDouble*moveBob*.55+Math.sin(now*.004)*.002-recoilKick*.62-jumpOffset;
+    gun.position.z=recoilKick*.9+Math.abs(walkWave)*playerMoveBlend*.025;
+    gun.position.x=.1+walkWave*moveBob*.45+recoilSide;
+    gun.rotation.x=-recoilKick*1.35+walkDouble*playerMoveBlend*.018;
+    gun.rotation.y=walkWave*playerMoveBlend*.018;
+    gun.rotation.z=recoilRoll-playerStrafeLean*.42+walkWave*playerMoveBlend*.012;
+    arms.position.set(playerStrafeLean*.18,move.crouch?-.10:0,Math.abs(walkWave)*playerMoveBlend*.018);
+    arms.rotation.set(walkDouble*playerMoveBlend*.012,-playerStrafeLean*.18,playerStrafeLean*.65+walkWave*playerMoveBlend*.012);
+    if(inspectTimer>0){
+      inspectTimer=Math.max(0,inspectTimer-dt);
+      const p=1-inspectTimer/1.15;
+      const wave=Math.sin(Math.PI*p);
+      if(weapon===3){
+        knife.rotation.y=wave*.72;
+        knife.rotation.x=-wave*.38;
+        knife.position.y=wave*.12;
+      }else{
+        gun.rotation.y=wave*.62;
+        gun.rotation.x+=wave*.18;
+        gun.rotation.z+=wave*.12;
+        gun.position.x+=wave*.22;
+        gun.position.y+=wave*.10;
+        gun.position.z-=wave*.18;
+      }
+    }else{
+      knife.rotation.set(0,0,0);
+      knife.position.y=0;
+      gun.rotation.y=0;
+    }
+    hudClock+=dt;if(hudClock>.25){hudClock=0;$('#timer').textContent=formatTime(matchSeconds);}
+  }
+  renderer.render(scene,camera);
+}
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();if(renderer.domElement.parentElement===menuCharacterStage)sizeMenuCharacterView();else{renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio||1,touchControlsActive?1:1.25));}});
+hudUpdate();requestAnimationFrame(animate);
+
+
+function purchaseItem(item){
+  if(!buyMenuOpen||!matchActive||item.disabled||buySeconds<=0){
+    $('#buyMessage').textContent='Покупка сейчас недоступна';return;
+  }
+  if(money<item.price){
+    $('#buyMessage').textContent='Не хватает $'+(item.price-money)+' для покупки';return;
+  }
+  if(item.action==='armor'){armor=100;hasHelmet=false;}
+  else if(item.action==='helmet'){armor=100;hasHelmet=true;}
+  else if(item.action==='ak'){
+    ownedWeapons.add(1);persistOwnedWeapons();ammoPools[1]={ammo:30,reserve:90};setWeapon(1);
+  }
+  else if(item.action==='usp'){
+    ownedWeapons.add(2);persistOwnedWeapons();ammoPools[2]={ammo:12,reserve:36};setWeapon(2);
+  }
+  else if(item.action.startsWith('weapon_')){
+    const id=Number(item.action.slice(7)),def=weaponDefs[id];
+    if(!def){ $('#buyMessage').textContent='Оружие пока недоступно';return; }
+    ownedWeapons.add(id);persistOwnedWeapons();ammoPools[id]={ammo:def.mag,reserve:def.reserve};setWeapon(id);
+  }
+  else if(item.action==='ammo'){
+    const pool=ammoPools[weapon],def=weaponDefs[weapon];
+    if(!pool||!def||weapon===3){$('#buyMessage').textContent='Для этого предмета нет боезапаса';return;}
+    if(pool.reserve>=def.reserve){$('#buyMessage').textContent='Запас патронов уже полный';return;}
+    pool.reserve=def.reserve;reserve=pool.reserve;ammo=pool.ammo;
+  }
+  else if(item.action==='medkit'){if(health>=100){$('#buyMessage').textContent='Здоровье уже полное';return;}health=Math.min(100,health+50);}
+  else {$('#buyMessage').textContent='Этот предмет пока не добавлен в игру';return;}
+  money-=item.price;playSound('weapon_buy',.65);
+  $('#buyMessage').textContent='КУПЛЕНО: '+item.name;
+  hudUpdate();renderBuyMenu();
+}
+function openBuyMenu(){
+  if(!matchActive||matchEnded||buySeconds<=0||!playerAlive||buyMenuOpen)return;
+  buyMenuOpen=true;buyMenu.classList.add('open');buyMenu.setAttribute('aria-hidden','false');
+  renderBuyMenu();controls.unlock();menu.style.display='none';hud.style.display='block';
+}
+function closeBuyMenu(){
+  if(!buyMenuOpen)return;
+  buyMenuOpen=false;buyMenu.classList.remove('open');buyMenu.setAttribute('aria-hidden','true');
+  if(matchActive&&!matchEnded&&playerAlive)controls.lock();
+}
+document.querySelector('#buyClose').addEventListener('click',closeBuyMenu);
+document.querySelector('#buyShortcut').addEventListener('click',openBuyMenu);
+document.addEventListener('click',event=>{if(event.target.closest('button'))playSound('menu_click',.3);});
+document.querySelectorAll('.buy-tabs button').forEach(button=>button.addEventListener('click',()=>{
+  buyTab=button.dataset.tab;document.querySelectorAll('.buy-tabs button').forEach(b=>b.classList.toggle('active',b===button));selectedBuyItem=null;renderBuyMenu();
+}));
+document.querySelector('#buyPurchase').addEventListener('click',()=>{if(selectedBuyItem)purchaseItem(selectedBuyItem);});
++amount);}}
+window.rebornEconomyBombPlant=()=>applyBombReward('plant');window.rebornEconomyBombDefuse=()=>applyBombReward('defuse');
+window.rebornEconomyTeamKill=()=>{addMoney(-300);hudUpdate();notify('УБИЙСТВО СОЮЗНИКА · −$300');};
+let velocityY=0, grounded=true, lastShot=0, playerInvulnerableUntil=0;
+let playerMoveBlend=0,playerWalkPhase=0,playerStrafeLean=0;
+let playerAlive=true, spectatorMode=false, spectatorBot=null;
+const move={forward:false,back:false,left:false,right:false,shift:false,crouch:false};
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+let toastTimer=0;
+function notify(s){toast.textContent=s;clearTimeout(toastTimer);toastTimer=setTimeout(()=>toast.textContent='',1800);}
+function addKillFeed(killerName,weaponName){const feed=$('#killFeed');if(!feed)return;const row=document.createElement('div');row.className='kill-row';const killer=document.createElement('b');killer.textContent=killerName;const icon=document.createElement('span');icon.className='kill-weapon';icon.textContent=weaponName==='USP-S'?'◆':'▰';const victim=document.createElement('span');victim.textContent='БОТ';row.append(killer,icon,victim);feed.prepend(row);while(feed.children.length>5)feed.lastElementChild.remove();setTimeout(()=>{row.classList.add('fade');setTimeout(()=>row.remove(),500);},5000);}
+function hudUpdate(){
+  $('#health').textContent=Math.round(health); $('#armor').textContent=Math.round(armor); $('#kills').textContent=aimLabActive?aimLabHits:kills; $('#deaths').textContent=aimLabActive?Math.max(0,aimLabShots-aimLabHits):deaths;
+  $('#ammo').textContent=aimLabActive?'∞':weapon===3?'∞':ammo+' / '+reserve;
+  $('#weaponName').textContent=weaponDefs[weapon].name;
+  $('#timer').textContent=formatTime(matchSeconds);
+  $('#score').textContent=aimLabActive?'AIM LAB':roundsBlue+' : '+roundsRed;$('#round').textContent=aimLabActive?'ТРЕНИРОВКА': 'РАУНД '+roundNumber+' / 24';
+}
+function formatTime(s){const n=Math.max(0,Math.ceil(s));return String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0');}
+const buyItems={
+ gear:[{name:'Бронежилет',price:650,icon:'▰',action:'armor'},{name:'Бронежилет + шлем',price:1000,icon:'⬟',action:'helmet'},{name:'Аптечка',price:500,icon:'+',action:'medkit'}],
+ pistols:[{name:'USP-S',price:200,icon:'◀',action:'usp'},{name:'Glock-18',price:200,icon:'◀',action:'weapon_4'},{name:'Desert Eagle',price:700,icon:'◀',action:'weapon_5'},{name:'Боезапас',price:150,icon:'▤',action:'ammo'}],
+ smg:[{name:'UMP-45',price:1200,icon:'▰',action:'weapon_6'},{name:'MP7',price:1500,icon:'▰',action:'weapon_9'},{name:'P90',price:2350,icon:'▰',action:'weapon_10'}],
+ rifles:[{name:'AK-47',price:2700,icon:'━',action:'ak'},{name:'M4A1-S',price:2900,icon:'━',action:'weapon_7'},{name:'AWP',price:4750,icon:'━',action:'weapon_8'}],
+ grenades:[{name:'Светошумовая граната',price:200,icon:'●',disabled:true},{name:'Дымовая граната',price:300,icon:'●',disabled:true},{name:'Осколочная граната',price:300,icon:'●',disabled:true}]
+};
+const buyMenu=document.querySelector('#buyMenu'),buyGrid=document.querySelector('#buyGrid');
+let buyTab='pistols';
+const shopShapes={
+  'AK-47':'<path d="M12 30h18l7-5h35l9 5h20v7H79l-9 5H42l-8-5H12z"/><path d="M45 42l8 0 4 17-8 0zM75 26l18-3 3 4-17 4z"/>',
+  'M4A1-S':'<path d="M10 31h22l8-5h35l8 5h18v7H79l-7 5H42l-8-5H10z"/><path d="M44 42h9l3 15h-9zM83 28h19v5H83z"/>',
+  'AWP':'<path d="M7 31h25l8-5h43l8 5h13v6H88l-8 5H42l-8-5H7z"/><path d="M45 42h8l4 14h-9zM48 22h28v5H48z"/>',
+  'UMP-45':'<path d="M15 30h18l7-5h28l8 5h18v8H77l-7 5H41l-8-5H15z"/><path d="M45 42h9l3 14h-9z"/>',
+  'MP7':'<path d="M17 29h20l6-5h27l8 5h15v8H77l-7 5H43l-7-5H17z"/><path d="M47 42h8l3 13h-9z"/>',
+  'P90':'<path d="M15 26h70l8 7-8 11H25l-10-7z"/><path d="M45 43h10l4 13H48z"/>',
+  'USP-S':'<path d="M27 29h34l8 4h13v7H69l-8 4H36l-9-5z"/><path d="M40 43h12l3 16H43zM80 31h18v6H80z"/>',
+  'Glock-18':'<path d="M28 29h38l8 5h12v7H71l-8 4H37l-9-5z"/><path d="M41 43h12l3 15H44z"/>',
+  'Desert Eagle':'<path d="M24 27h48l10 7h12v8H76l-8 4H34l-10-6z"/><path d="M42 44h13l4 15H45z"/>'
+};
+let selectedBuyItem=null;
+const buyDescriptions={
+  'USP-S':'Точный стартовый пистолет с глушителем. Подходит для аккуратной стрельбы.','Боезапас':'Пополняет запас патронов для выбранного оружия.','Аптечка':'Восстанавливает здоровье, но не выше 100.',
+  'AK-47':'Мощная автоматическая винтовка. Основное оружие стороны Т.',
+  'Бронежилет':'Защита корпуса от входящего урона.',
+  'Бронежилет + шлем':'Полный комплект защиты головы и корпуса.',
+  'Glock-18':'Стартовый пистолет стороны Т.',
+  'M4A1-S':'Винтовка стороны КТ с глушителем.',
+  'Desert Eagle':'Тяжёлый пистолет с высоким уроном.',
+  'AWP':'Снайперская винтовка для дальних дистанций.'
+};
+function updateBuyPreview(item){
+  selectedBuyItem=item;
+  const shape=shopShapes[item?.name]||'<circle cx="60" cy="36" r="13"/>';
+  $('#buyPreviewSvg').innerHTML='<svg viewBox="0 0 120 70" role="img" aria-label="Изображение '+(item?.name||'предмета')+'"><g fill="currentColor" stroke="#101719" stroke-width="1.5" stroke-linejoin="round">'+shape+'</g></svg>';
+  $('#buyPreviewName').textContent=item?.name||'ВЫБЕРИ ПРЕДМЕТ';
+  $('#buyPreviewCategory').textContent=buyTab==='gear'?'СНАРЯЖЕНИЕ':buyTab==='pistols'?'ПИСТОЛЕТ':buyTab==='rifles'?'ВИНТОВКА':buyTab==='smg'?'ПИСТОЛЕТ-ПУЛЕМЁТ':'ГРАНАТА';
+  $('#buyPreviewType').textContent=item?.disabled?'СКОРО В ИГРЕ':item?.action?'ДОСТУПНО ДЛЯ ПОКУПКИ':'ПРЕДМЕТ';
+  $('#buyPreviewDesc').textContent=buyDescriptions[item?.name]||'Предмет экипировки для матча.';
+  $('#buyPreviewPrice').textContent='$'+(item?.price??0);
+  const stats={
+    'AK-47':['34','30 / 90','ДАЛЬНЯЯ'],'USP-S':['42','12 / 36','СРЕДНЯЯ'],
+    'Glock-18':['25','20 / 120','СРЕДНЯЯ'],'Desert Eagle':['62','7 / 35','ДАЛЬНЯЯ'],
+    'UMP-45':['29','25 / 100','СРЕДНЯЯ'],'MP7':['27','30 / 120','СРЕДНЯЯ'],
+    'P90':['24','50 / 100','СРЕДНЯЯ'],'M4A1-S':['31','25 / 75','ДАЛЬНЯЯ'],
+    'AWP':['90','5 / 30','ДАЛЬНЯЯ'],'Боезапас':['—','ПОПОЛНЕНИЕ','—'],'Аптечка':['+50','—','—']
+  };
+  const stat=stats[item?.name]||['—','—','—'];
+  $('#buyStatDamage').textContent=stat[0];$('#buyStatAmmo').textContent=stat[1];$('#buyStatRange').textContent=stat[2];
+  const purchase=$('#buyPurchase');
+  const activeDef=weaponDefs[weapon];
+  const alreadyFull=(item?.action==='ammo'&&!!ammoPools[weapon]&&!!activeDef&&ammoPools[weapon].reserve>=activeDef.reserve)||(item?.action==='medkit'&&health>=100);
+  purchase.disabled=!item||!!item.disabled||!item.action||money<item.price||buySeconds<=0||alreadyFull;
+  purchase.innerHTML=purchase.disabled?'НЕДОСТУПНО <span>—</span>':'КУПИТЬ <span>↗</span>';
+  document.querySelectorAll('.buy-card').forEach(card=>card.classList.toggle('selected',Number(card.dataset.index)===((buyItems[buyTab]||[]).indexOf(item))));
+}
+function renderBuyMenu(){
+  $('#buyMoney').textContent='$'+money;
+  $('#buyTimer').textContent=formatTime(buySeconds);
+  $('#buyTeamLabel').textContent='СТОРОНА · '+(playerTeam==='blue'?'КТ':'Т');
+  buyGrid.innerHTML='';
+  const items=buyItems[buyTab]||[];
+  items.forEach((item,index)=>{
+    const card=document.createElement('button');
+    const unaffordable=money<item.price;
+    card.className='buy-card';
+    card.dataset.index=String(index);
+    card.disabled=false;
+    card.classList.toggle('coming-soon',!!item.disabled);
+    card.classList.toggle('unaffordable',!item.disabled&&unaffordable);
+    card.setAttribute('aria-label',item.name+' — $'+item.price);
+    const shape=shopShapes[item.name]||'<circle cx="60" cy="36" r="13"/>';
+    card.innerHTML='<span class="slot">'+String(index+1).padStart(2,'0')+'</span><span class="item-name"></span><span class="shop-preview"><svg viewBox="0 0 120 70" role="img" aria-label="Миниатюра"><g fill="currentColor" stroke="#111820" stroke-width="1.5" stroke-linejoin="round">'+shape+'</g></svg></span><span class="price"></span>';
+    card.querySelector('.item-name').textContent=item.name;
+    card.querySelector('.price').textContent='$'+item.price+(unaffordable?' · НЕ ХВАТАЕТ':'');
+    card.addEventListener('click',()=>updateBuyPreview(item));
+    buyGrid.appendChild(card);
+  });
+  const current=items.includes(selectedBuyItem)?selectedBuyItem:(items.find(item=>!item.disabled&&item.action)||items[0]);
+  updateBuyPreview(current||null);
+}
+function saveActiveWeaponAmmo(){
+  if(weapon===3)return;
+  if(!ammoPools[weapon])ammoPools[weapon]={ammo:ammo,reserve:reserve};
+  ammoPools[weapon].ammo=ammo;
+  ammoPools[weapon].reserve=reserve;
+}
+function syncWeaponModels(){
+  akModel.visible=weapon===1;
+  uspModel.visible=weapon===2;
+  for(const [id,model] of Object.entries(extraWeaponModels))model.visible=weapon===Number(id);
+  gun.visible=playerAlive&&weapon!==3;
+  arms.visible=playerAlive;
+  knife.visible=playerAlive&&weapon===3;
+}
+function setWeapon(n){
+  n=Number(n);
+  if(!weaponDefs[n])return;
+  // Switching slots never removes a purchased weapon or grants ownership.
+  if(!aimLabActive&&n!==3&&!ownedWeapons.has(n)){
+    notify('СНАЧАЛА КУПИ ОРУЖИЕ В МАГАЗИНЕ · B');
+    return;
+  }
+  if(weapon!==n&&matchActive)playSound(n===2?'draw_usp':'weapon_switch',.45);
+  saveActiveWeaponAmmo();
+  weapon=n;reloading=false;reloadToken++;if(n!==8)setAwpScope(false);
+  if(n!==3){
+    const def=weaponDefs[n];
+    if(!ammoPools[n])ammoPools[n]={ammo:def.mag,reserve:def.reserve};
+    ammo=ammoPools[n].ammo;
+    reserve=ammoPools[n].reserve;
+  }else{
+    ammo=0;reserve=0;
+  }
+  syncWeaponModels();
+  if(!aimLabActive)window.fableOnlineSend?.({type:'action',action:'weapon',weapon:n});
+  hudUpdate();
+}
+function reload(){
+  const def=weaponDefs[weapon];
+  if(weapon===3||reloading||ammo>=def.mag||reserve<=0||!matchActive)return;
+  reloading=true;const token=++reloadToken;window.fableOnlineSend?.({type:'action',action:'reload',weapon});notify('ПЕРЕЗАРЯДКА');
+  const reloadSounds={1:'reload_ak',4:'reload_glock',5:'reload_deagle',6:'reload_ump45',7:'reload_m4a1s',10:'reload_p90'};
+  const reloadSound=reloadSounds[weapon];
+  if(reloadSound)playSound(reloadSound,.75);
+  setTimeout(()=>{
+    if(token!==reloadToken)return;
+    const count=Math.min(def.mag-ammo,reserve);ammo+=count;reserve-=count;saveActiveWeaponAmmo();reloading=false;hudUpdate();
+  },def.reload);
+}
+function collides(x,z,r=.38){
+  const mapScale=selectedMap==='sandstone'?.78:1;
+  const boundX=selectedMap==='urban'?47.2:38.2*mapScale,boundZ=selectedMap==='urban'?47.2:37.2*mapScale;
+  const minX=-boundX,maxX=boundX,minZ=-boundZ,maxZ=boundZ;
+  if(x<minX+r||x>maxX-r||z<minZ+r||z>maxZ-r)return true;
+  return solids.some(s=>x+r>s.minX&&x-r<s.maxX&&z+r>s.minZ&&z-r<s.maxZ);
+}
+function findBotPath(sx,sz,tx,tz){
+  const cell=1.6,min=-48,count=60,total=count*count;
+  const index=(x,z)=>z*count+x;
+  const coord=(v)=>min+(v+.5)*cell;
+  const sxg=Math.max(0,Math.min(count-1,Math.floor((sx-min)/cell)));
+  const szg=Math.max(0,Math.min(count-1,Math.floor((sz-min)/cell)));
+  const start=index(sxg,szg),parent=new Int32Array(total);parent.fill(-2);
+  const queue=new Int32Array(total);let head=0,tail=0,goal=-1;
+  queue[tail++]=start;parent[start]=-1;
+  const dirs=[[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[1,-1],[-1,1],[1,1]];
+  while(head<tail){
+    const cur=queue[head++],cx=cur%count,cz=Math.floor(cur/count),wx=coord(cx),wz=coord(cz);
+    if(Math.hypot(wx-tx,wz-tz)<=2.35){goal=cur;break;}
+    for(const [ox,oz] of dirs){
+      const nx=cx+ox,nz=cz+oz;if(nx<0||nz<0||nx>=count||nz>=count)continue;
+      const ni=index(nx,nz);if(parent[ni]!==-2)continue;
+      const px=coord(nx),pz=coord(nz);
+      if(collides(px,pz,.43))continue;
+      if(ox&&oz&&(collides(coord(cx+ox),wz,.43)||collides(wx,coord(cz+oz),.43)))continue;
+      parent[ni]=cur;queue[tail++]=ni;
+    }
+  }
+  if(goal<0)return [];
+  const route=[];for(let at=goal;at!==start&&at>=0;at=parent[at])route.push({x:coord(at%count),z:coord(Math.floor(at/count))});
+  route.reverse();return route;
+}
+function respawnPlayer(){
+  const occupied=bots.filter(b=>b.alive&&b.team===playerTeam).map(b=>({x:b.root.position.x,z:b.root.position.z}));
+  const p=chooseSpawn(playerTeam,null,occupied);camera.position.set(p[0],playerSpawnY(p[0],p[1]),p[1]);velocityY=0;grounded=true;health=100;armor=0;
+  playerInvulnerableUntil=performance.now()+2200;hudUpdate();notify('ВОЗРОЖДЕНИЕ');
+}
+function damagePlayer(amount,killerId=null){
+  if(!playerAlive||performance.now()<playerInvulnerableUntil||!matchActive)return;
+  playSound('player_hit',.65);
+  const absorbed=Math.min(armor,amount*.65);
+  armor=Math.round(Math.max(0,armor-absorbed));
+  health=Math.round(Math.max(0,health-(amount-absorbed)));hudUpdate();
+  if(health===0){
+    deaths++;playerAlive=false;spectatorMode=true;
+    playSound('player_death',.55);
+    gun.visible=false;arms.visible=false;knife.visible=false;
+    spectatorBot=bots.find(b=>b.alive&&b.team===playerTeam)||null;
+    notify('ВЫ УБИТЫ — РЕЖИМ НАБЛЮДАТЕЛЯ');
+    window.fableOnlineSend?.({type:'death',killerId});
+    hudUpdate();
+  }
+}
+function killBot(bot){
+  if(!bot.alive)return;bot.alive=false;scene.remove(bot.root);kills++;money+=300;hudUpdate();
+  notify('УБИЙСТВО · +$300');
+  addKillFeed('ВЫ',weaponDefs[weapon]?.name||'AK-47');
+  notify('ПРОТИВНИК УСТРАНЁН');
+  bot.nextRespawn=Infinity;
+}
+function clearShot(from,to){
+  // Проверяем отрезок выстрела по реальным мировым границам всех твёрдых
+  // объектов карты. Box3 учитывает масштаб mapRoot и не зависит от Raycaster.
+  const delta=new THREE.Vector3().subVectors(to,from);
+  const distance=delta.length();
+  if(distance<0.05)return true;
+  const ray=new THREE.Ray(from,delta.multiplyScalar(1/distance));
+  const box=new THREE.Box3();
+  const hitPoint=new THREE.Vector3();
+  for(const solid of solids){
+    const mesh=solid.mesh;
+    mesh.updateWorldMatrix(true,false);
+    box.setFromObject(mesh);
+    if(!box.isEmpty()&&ray.intersectBox(box,hitPoint)){
+      const hitDistance=from.distanceTo(hitPoint);
+      // Не считаем касание самой цели/последних сантиметров препятствием.
+      if(hitDistance>0.08&&hitDistance<distance-0.18)return false;
+    }
+  }
+  return true;
+}
+function shoot(){
+  if((!controls.isLocked&&!touchControlsActive)||!matchActive||matchEnded||!playerAlive||roundFreezeSeconds>0)return;
+  if(aimLabActive){aimLabShoot();return;}
+  const now=performance.now(),def=weaponDefs[weapon];
+  if(now-lastShot<def.delay||reloading)return;
+  lastShot=now;
+  window.fableOnlineSend?.({type:'action',action:'fire'});
+  if(weapon!==3){
+    const rifle=[1,6,7,9,10].includes(weapon),sniper=weapon===8,heavy=weapon===5;
+    recoilKick=Math.min(recoilKick+(sniper?.11:rifle?.075:heavy?.085:.035),.30);
+    recoilSide+=(Math.random()-.5)*(rifle?.035:heavy?.028:.014);
+    recoilRoll+=(Math.random()-.5)*.018;
+    cameraRecoil=Math.min(cameraRecoil+(sniper?.028:rifle?.014:heavy?.018:.006),.16);
+    shotBloom=Math.min(shotBloom+(sniper?.0004:rifle?.0032:heavy?.004:.0012),.025);
+  }
+  if(weapon===3){
+    playSound('knife_swing',.65);
+    const candidates=bots.filter(b=>b.alive&&b.team===enemyTeam);
+    const target=candidates.map(b=>({b,d:camera.position.distanceTo(b.root.position)})).filter(o=>o.d<2.7).sort((a,b)=>a.d-b.d)[0];
+    if(target){target.b.hp=Math.max(0,target.b.hp-GAME_DAMAGE);if(target.b.hp<=0)killBot(target.b);else notify('ПОПАДАНИЕ');}else notify('СЛИШКОМ ДАЛЕКО');
+    knife.rotation.x=-.8;setTimeout(()=>knife.rotation.x=0,130);return;
+  }
+  if(ammo<=0){notify('НЕТ ПАТРОНОВ — НАЖМИ R');return;}
+  const shotSounds={1:'gunshot_ak',2:'gunshot_usp',4:'gunshot_glock',5:'gunshot_deagle',6:'gunshot_ump45',7:'gunshot_m4a1s',10:'gunshot_p90'};
+  const shotSound=shotSounds[weapon];
+  if(shotSound)playSound(shotSound,.72);
+  ammo--;saveActiveWeaponAmmo();hudUpdate();
+  const airbornePenalty=grounded?0:0.03;
+  const spread=def.spread+shotBloom+airbornePenalty;
+  // Randomized shot dispersion grows during sustained fire and settles after a pause.
+  raycaster.setFromCamera(new THREE.Vector2((Math.random()-.5)*spread,(Math.random()-.5)*spread),camera);
+  raycaster.far=140;
+  const parts=[];for(const b of bots)if(b.alive)b.root.traverse(o=>{if(o.isMesh)parts.push(o);});
+  const remoteParts=[];for(const remote of remotePlayers.values())remote.root.traverse(o=>{if(o.isMesh)remoteParts.push(o);});
+  const hits=raycaster.intersectObjects([...parts,...remoteParts,...solids.map(s=>s.mesh)],false);
+  const tracerStart=raycaster.ray.origin.clone();
+  const tracerEnd=hits.length?hits[0].point.clone():tracerStart.clone().add(raycaster.ray.direction.clone().multiplyScalar(140));
+  spawnTracer(tracerStart,tracerEnd,0xffd36a);
+  if(hits.length){
+    const hit=hits[0];
+    const remoteTarget=hit.object.userData.playerId;
+    if(remoteTarget&&remoteTarget!==window.fableOnlinePlayerId){
+      const zone=hit.object===remotePlayers.get(remoteTarget)?.root.children[1]?'head':'body';
+      const damage=weapon===8?100:Math.max(1,Math.round(GAME_DAMAGE*(zone==='head'?2:1)));
+      window.fableOnlineSend?.({type:'action',action:'hit',targetId:remoteTarget,damage,weapon,zone});
+      notify('ПОПАДАНИЕ ПО ИГРОКУ');
+    }
+    const bot=bots.find(b=>b.alive&&b.root.getObjectById(hit.object.id));
+    if(bot){
+      if(bot.team===playerTeam){}
+      else {
+        const zone=hit.object.userData.hitZone||'body';
+        if(zone==='head')playSound('headshot',.32);
+        const zoneMultiplier=zone==='head'?3:zone==='legs'?.75:1;
+        // Все виды оружия используют одинаковый базовый урон; зона попадания даёт общий множитель.
+        const dealt=weapon===8?100:Math.max(1,Math.round(GAME_DAMAGE*zoneMultiplier));
+        bot.hp=Math.max(0,bot.hp-dealt);
+        if(bot.hp<=0)killBot(bot);
+      }
+    }
+  }
+  // Recoil moves the weapon model only; camera orientation remains controlled by mouse input.
+}
+async function startMatch(){
+  if((selectedMap==='custom'||selectedMap==='dust2')){
+    try{notify(selectedMap==='dust2'?'ЗАГРУЗКА CS DUST 2…':'ЗАГРУЗКА ПОЛЬЗОВАТЕЛЬСКОЙ КАРТЫ…');await loadCustomMap();}
+    catch(error){console.error(error);notify('ОШИБКА КАРТЫ: '+error.message);throw error;}
+  }
+  setLoop('menu_music',false);
+  aimLabActive=selectedMap==='aimlab';aimLabShots=0;aimLabHits=0;aimLabLastShot=0;aimLabWeaponIndex=0;
+  kills=0;deaths=0;health=100;armor=0;money=800;buySeconds=aimLabActive?0:15;roundFreezeSeconds=aimLabActive?0:6;hasHelmet=false;resetRoundAmmo(true);setWeapon(aimLabActive?1:2);playerAlive=true;spectatorMode=false;spectatorBot=null;gun.visible=!aimLabActive&&weapon!==3;arms.visible=!aimLabActive;knife.visible=!aimLabActive&&weapon===3;matchSeconds=aimLabActive?3600:100;matchEnded=false;matchActive=true;roundNumber=1;roundsBlue=0;roundsRed=0;
+  camera.rotation.order='YXZ';camera.rotation.set(0,0,0,'YXZ');recoilKick=0;recoilSide=0;recoilRoll=0;cameraRecoil=0;appliedCameraRecoil=0;shotBloom=0;
+  const p=assignRoundSpawns();camera.position.set(p[0],1.7,p[1]);hudUpdate();playSound('round_start',.8);
+  if(aimLabActive){createAimLabPanel();for(const t of aimLabTargets)resetAimLabTarget(t);notify('AIM LAB · ПОПАДАЙ ПО СВЕТЯЩИМСЯ СФЕРАМ');}else{clearAimLabPanel();notify('ЗАКУПКА · СТАРТ ЧЕРЕЗ 6 СЕКУНД');}
+  menu.style.display='none';hud.style.display='block';enterGameplay();
+}
+window.rebornStartMatch=startMatch;
+function onlineApplyRoundEnd(data){
+  if(!isOnlineMatch||!matchActive)return;
+  matchActive=false;onlineTimeoutSent=false;roundsBlue=Number(data.score?.CT)||0;roundsRed=Number(data.score?.T)||0;
+  hudUpdate();playSound('round_lose',.65);notify(data.winner?(data.winner===(playerTeam==='blue'?'CT':'T')?'РАУНД ЗА ВАМИ':'РАУНД ЗА ПРОТИВНИКОМ'):'НИЧЬЯ В РАУНДЕ');
+  if(roundsBlue>=13||roundsRed>=13){endMatch(playerTeam==='blue'?roundsBlue>roundsRed:roundsRed>roundsBlue);return;}
+  if(window.fableOnlineIsHost)setTimeout(()=>window.fableOnlineSend?.({type:'next_round'}),2300);
+}
+function onlineApplyRoundStart(data){
+  if(!isOnlineMatch)return;
+  roundNumber=Number(data.round)||roundNumber+1;roundsBlue=Number(data.score?.CT)||0;roundsRed=Number(data.score?.T)||0;
+  health=100;armor=0;buySeconds=15;roundFreezeSeconds=6;matchSeconds=100;playerAlive=true;spectatorMode=false;spectatorBot=null;onlineTimeoutSent=false;
+  resetRoundAmmo();setWeapon(weapon);gun.visible=weapon!==3;arms.visible=true;knife.visible=weapon===3;
+  const p=assignRoundSpawns();camera.position.set(p[0],1.7,p[1]);playerInvulnerableUntil=performance.now()+1800;matchActive=true;matchEnded=false;hudUpdate();enterGameplay();notify('РАУНД '+roundNumber+' · ЗАКУПКА');
+}
+window.rebornOnlineRoundEnd=onlineApplyRoundEnd;window.rebornOnlineRoundStart=onlineApplyRoundStart;
+function endRound(won){
+  if(isOnlineMatch||!matchActive||matchEnded)return;matchActive=false;
+  if(won){if(playerTeam==='blue')roundsBlue++;else roundsRed++;}else{if(playerTeam==='blue')roundsRed++;else roundsBlue++;}
+  const roundReward=won?2300:1400;money+=roundReward;
+  hudUpdate();playSound(won?'round_win':'round_lose',.8);notify((won?'РАУНД ЗА ВАМИ':'РАУНД ЗА ПРОТИВНИКОМ')+' · +$'+roundReward);
+  if(roundsBlue>=13||roundsRed>=13){endMatch(playerTeam==='blue'?roundsBlue>roundsRed:roundsRed>roundsBlue);return;}
+  roundNumber++;setTimeout(()=>{if(matchEnded)return;health=100;armor=0;buySeconds=15;roundFreezeSeconds=6;resetRoundAmmo();setWeapon(weapon);playerAlive=true;spectatorMode=false;spectatorBot=null;gun.visible=weapon!==3;arms.visible=true;knife.visible=weapon===3;kills=0;matchSeconds=100;const p=assignRoundSpawns();camera.position.set(p[0],1.7,p[1]);playerInvulnerableUntil=performance.now()+1800;matchActive=true;hudUpdate();enterGameplay();notify('ЗАКУПКА · СТАРТ ЧЕРЕЗ 6 СЕКУНД');},2200);
+}
+function endMatch(won){
+  if(matchEnded)return;matchEnded=true;matchActive=false;clearAimLabPanel();playSound(won?'round_win':'round_lose',.9);notify(won?'ПОБЕДА В МАТЧЕ':'ПОРАЖЕНИЕ');
+  setTimeout(()=>{controls.unlock();setLoop('menu_music',true,.35);menu.style.display='grid';$('#menuTitle').textContent=won?'ПОБЕДА':'МАТЧ ОКОНЧЕН';$('#menuText').textContent='Результат: '+kills+' фрагов · '+deaths+' смертей. Нажми, чтобы сыграть ещё раз.';},1200);
+}
+function openExitConfirm(){
+  if(!matchActive||matchEnded||exitConfirmOpen)return;
+  exitConfirmOpen=true;pauseMenuOpen=true;mouseFireHeld=false;touchFireHeld=false;
+  move.forward=move.back=move.left=move.right=move.shift=move.crouch=false;
+  const dialog=$('#exitConfirm');dialog.classList.add('visible');dialog.setAttribute('aria-hidden','false');
+  if(controls.isLocked)controls.unlock();
+}
+function closeExitConfirm(){
+  if(!exitConfirmOpen)return;
+  exitConfirmOpen=false;pauseMenuOpen=false;
+  const dialog=$('#exitConfirm');dialog.classList.remove('visible');dialog.setAttribute('aria-hidden','true');
+  if(matchActive&&!matchEnded&&playerAlive)enterGameplay();
+}
+function confirmExitMatch(){
+  exitConfirmOpen=false;pauseMenuOpen=false;matchActive=false;matchEnded=true;clearAimLabPanel();buyMenuOpen=false;
+  $('#exitConfirm').classList.remove('visible');$('#exitConfirm').setAttribute('aria-hidden','true');
+  $('#buyMenu').classList.remove('open');$('#buyMenu').setAttribute('aria-hidden','true');
+  controls.unlock();setLoop('menu_music',true,.35);hud.style.display='none';menu.style.display='grid';
+  $('#menuTitle').innerHTML='МАТЧ <em>ЗАВЕРШЁН</em>';
+  $('#menuText').textContent='Ты покинул матч. Нажми «Играть», чтобы начать новый.';
+  
+}
+$('#exitContinue').addEventListener('click',closeExitConfirm);
+$('#exitLeave').addEventListener('click',confirmExitMatch);
+$('#pauseSettings').addEventListener('click',()=>{
+  const modal=$('#settingsModal');
+  modal.classList.add('visible');modal.setAttribute('aria-hidden','false');
+});
+
+controls.addEventListener('lock',()=>{setLoop('menu_music',false);menu.style.display='none';hud.style.display='block';});
+controls.addEventListener('unlock',()=>{setLoop('footsteps',false);if(buyMenuOpen||exitConfirmOpen)return;if(!matchEnded&&!matchActive){leaveGameplayTouchUI();setLoop('menu_music',true,.35);menu.style.display='grid';hud.style.display='none';}});
+addEventListener('keydown',e=>{
+  if(e.code==='F6'){if(!e.repeat)toggleSpawnEditor();return;}
+  if(spawnEditorActive)return;
+  if(e.code==='KeyW')move.forward=true;if(e.code==='KeyS')move.back=true;
+  if(e.code==='KeyA')move.left=true;if(e.code==='KeyD')move.right=true;
+  if(e.code==='ShiftLeft'||e.code==='ShiftRight')move.shift=true;
+  if(e.code==='KeyC')move.crouch=true;
+  if(e.code==='Space'&&grounded&&controls.isLocked&&roundFreezeSeconds<=0){playSound('jump',.55);velocityY=6.2;grounded=false;}
+  if(e.code==='KeyB'){if(buyMenuOpen)closeBuyMenu();else openBuyMenu();return;}
+  if(e.code==='Escape'&&buyMenuOpen){e.preventDefault();closeBuyMenu();return;}
+  if(e.code==='Escape'&&matchActive&&!matchEnded){e.preventDefault();e.stopImmediatePropagation();openExitConfirm();return;}
+  if(e.code==='KeyR')reload();
+  if(e.code==='KeyF'&&controls.isLocked&&matchActive&&playerAlive&&!buyMenuOpen&&inspectTimer<=0)inspectTimer=1.15;
+  if(e.code==='Digit1')setWeapon(1);
+  if(e.code==='Digit2')setWeapon(2);if(e.code==='Digit3')setWeapon(3);
+  if(e.code==='Digit4')setWeapon(4);if(e.code==='Digit5')setWeapon(5);
+  if(e.code==='Digit6')setWeapon(6);if(e.code==='Digit7')setWeapon(7);if(e.code==='Digit8')setWeapon(8);
+  if(e.code==='Digit9')setWeapon(9);if(e.code==='Digit0')setWeapon(10);
+});
+addEventListener('keyup',e=>{
+  if(e.code==='KeyW')move.forward=false;if(e.code==='KeyS')move.back=false;
+  if(e.code==='KeyA')move.left=false;if(e.code==='KeyD')move.right=false;
+  if(e.code==='ShiftLeft'||e.code==='ShiftRight')move.shift=false;
+  if(e.code==='KeyC')move.crouch=false;
+});
+addEventListener('mousedown',e=>{
+  if(e.button===2){if(weapon===8)setAwpScope(true);return;}
+  if(e.button!==0)return;
+  mouseFireHeld=true;
+  shoot();
+});
+addEventListener('mouseup',e=>{if(e.button===0)mouseFireHeld=false;if(e.button===2)setAwpScope(false);});
+addEventListener('blur',()=>{mouseFireHeld=false;});
+document.addEventListener('pointerlockchange',()=>{if(!controls.isLocked)mouseFireHeld=false;});
+function updateBots(dt,now){
+  if(roundFreezeSeconds>0)return;
+  const living=bots.filter(b=>b.alive);
+  // Solid body separation: resolve overlap several times before AI movement.
+  const bodyGap=1.02;
+  for(let pass=0;pass<3;pass++){
+    for(let i=0;i<living.length;i++)for(let j=i+1;j<living.length;j++){
+      const a=living[i].root.position,b=living[j].root.position;
+      let dx=b.x-a.x,dz=b.z-a.z,d=Math.hypot(dx,dz);
+      if(d>=bodyGap)continue;
+      if(d<.001){dx=(i%2?1:-1);dz=(j%2?1:-1);d=Math.hypot(dx,dz);}
+      const overlap=bodyGap-d,ux=dx/d,uz=dz/d;
+      const ax=a.x-ux*overlap*.5,az=a.z-uz*overlap*.5;
+      const bx=b.x+ux*overlap*.5,bz=b.z+uz*overlap*.5;
+      const canA=!collides(ax,az,.42),canB=!collides(bx,bz,.42);
+      if(canA&&canB){a.x=ax;a.z=az;b.x=bx;b.z=bz;}
+      else if(canA){a.x-=ux*overlap;a.z-=uz*overlap;}
+      else if(canB){b.x+=ux*overlap;b.z+=uz*overlap;}
+    }
+  }
+  for(const bot of bots){
+    if(!bot.alive)continue;
+    const pos=bot.root.position;
+    let target=null,dist=Infinity;
+    if(bot.team!==playerTeam){
+      if(playerAlive){
+        target={position:camera.position,isPlayer:true};
+        dist=Math.hypot(camera.position.x-pos.x,camera.position.z-pos.z);
+      }
+      for(const ally of living){
+        if(!ally.alive||ally.team!==playerTeam)continue;
+        const d=Math.hypot(ally.root.position.x-pos.x,ally.root.position.z-pos.z);
+        if(d<dist){dist=d;target={position:ally.root.position,bot:ally};}
+      }
+    }else{
+      // CT teammates hunt only red-team bots; never treat the player as an enemy or follow target.
+      for(const enemy of living){
+        if(enemy===bot||!enemy.alive||enemy.team===bot.team)continue;
+        const d=Math.hypot(enemy.root.position.x-pos.x,enemy.root.position.z-pos.z);
+        if(d<dist){dist=d;target={position:enemy.root.position,bot:enemy};}
+      }
+    }
+    // Цель каждый кадр выбирается по ближайшему противнику; фиксированных маршрутных точек нет.
+    bot.phase+=dt*7;
+    const combatRange=40;
+    const movingBot=dist>combatRange;
+    if(bot.mixer){bot.mixer.update(dt);setTeamCharacterAnimation(bot,movingBot?'run':'idle');}
+    const stride=movingBot?Math.sin(bot.phase)*.52:0;
+    bot.legs[0].rotation.x=stride;bot.legs[1].rotation.x=-stride;
+    bot.feet[0].rotation.x=-stride*.42;bot.feet[1].rotation.x=stride*.42;
+    bot.arms[0].rotation.x=-stride*.48;bot.arms[1].rotation.x=stride*.48;
+    bot.torso.position.y=1.28+(movingBot?Math.abs(Math.sin(bot.phase*2))*.035:0);
+    bot.chest.position.y=1.42+(movingBot?Math.abs(Math.sin(bot.phase*2))*.035:0);
+    bot.head.position.y=1.88+(movingBot?Math.abs(Math.sin(bot.phase*2))*.035:0);
+    if(!target)continue;
+    const dx=target.position.x-pos.x,dz=target.position.z-pos.z,d=Math.hypot(dx,dz);
+    // Rebuild a compact grid route when needed; target motion alone does not force a full search every frame.
+    if(now>bot.pathAt||!bot.path.length||!bot.pathTarget||Math.hypot(target.position.x-bot.pathTarget.x,target.position.z-bot.pathTarget.z)>2.2){
+      bot.path=findBotPath(pos.x,pos.z,target.position.x,target.position.z);
+      bot.pathTarget={x:target.position.x,z:target.position.z};bot.pathCursor=0;bot.pathAt=now+620+(bot.index%4)*75;
+    }
+    while(bot.pathCursor<bot.path.length&&Math.hypot(bot.path[bot.pathCursor].x-pos.x,bot.path[bot.pathCursor].z-pos.z)<1.05)bot.pathCursor++;
+    const waypoint=bot.path[bot.pathCursor]||target.position;
+    const moveDx=waypoint.x-pos.x,moveDz=waypoint.z-pos.z;
+    bot.root.rotation.y=Math.atan2(dx,dz);
+    const muzzle=pos.clone().add(new THREE.Vector3(Math.sin(bot.root.rotation.y)*.48,1.55,Math.cos(bot.root.rotation.y)*.48));
+    const aim=target.position.clone?target.position.clone():new THREE.Vector3(target.position.x,1.25,target.position.z);
+    aim.y=target.isPlayer?camera.position.y:1.25;
+    const hasSight=clearShot(muzzle,aim);
+    if(d>combatRange||!hasSight){
+      const waypointDistance=Math.hypot(moveDx,moveDz);
+      const step=Math.min(4.6*dt,Math.max(.12,waypointDistance-.48));
+      const baseAngle=Math.atan2(moveDx,moveDz);
+      if(now>(bot.nextThink||0)){
+        bot.nextThink=now+850+Math.random()*900;
+        bot.pathBias=Math.random()<.5?-1:1;
+      }
+      // Бот сам выбирает направление обхода: проверяет несколько углов,
+      // избегает стен и союзников, но продолжает двигаться к выбранному врагу.
+      const bias=bot.pathBias||1;
+      const offsets=[0,bias*.42,-bias*.42,bias*.88,-bias*.88,bias*1.35,-bias*1.35,bias*2.05,-bias*2.05,bias*2.7,-bias*2.7,Math.PI];
+      let best=null,bestScore=Infinity;
+      for(const offset of offsets){
+        const angle=baseAngle+offset;
+        const vx=Math.sin(angle),vz=Math.cos(angle);
+        const nx=pos.x+vx*step,nz=pos.z+vz*step;
+        if(collides(nx,nz,.38))continue;
+        let crowdPenalty=0,blocked=false;
+        for(const other of living){
+          if(other===bot||!other.alive)continue;
+          const od=Math.hypot(nx-other.root.position.x,nz-other.root.position.z);
+          const current=Math.hypot(pos.x-other.root.position.x,pos.z-other.root.position.z);
+          if(od<1.02&&(current>=1.02||od<current-.005)){blocked=true;break;}
+          if(od<1.35)crowdPenalty+=(1.35-od)*1.8;
+        }
+        if(blocked)continue;
+        const remaining=Math.hypot(waypoint.x-nx,waypoint.z-nz);
+        const score=remaining+Math.abs(offset)*.38+crowdPenalty+Math.random()*.035;
+        if(score<bestScore){bestScore=score;best=[nx,nz];}
+      }
+      if(best){pos.x=best[0];pos.z=best[1];}
+      else{
+        bot.path=[];bot.pathAt=0;bot.pathBias=-(bot.pathBias||1);
+        const angle=baseAngle+(bot.pathBias||1)*Math.PI/2;
+        const nx=pos.x+Math.sin(angle)*step,nz=pos.z+Math.cos(angle)*step;
+        const teammateClear=living.every(other=>other===bot||!other.alive||Math.hypot(nx-other.root.position.x,nz-other.root.position.z)>=1.02);
+        if(!collides(nx,nz,.42)&&teammateClear)pos.set(nx,0,nz);
+      }
+      const moved=Math.hypot(pos.x-bot.lastX,pos.z-bot.lastZ);
+      if(moved<.025)bot.stuckTime=(bot.stuckTime||0)+dt;else bot.stuckTime=0;
+      bot.lastX=pos.x;bot.lastZ=pos.z;
+      if(bot.stuckTime>.72){bot.path=[];bot.pathAt=0;bot.pathCursor=0;bot.pathBias=-(bot.pathBias||1);bot.stuckTime=0;bot.nextThink=0;}
+    }else if(hasSight&&now>bot.nextShot){
+      bot.nextShot=now+(bot.team==='blue'?520:560)+Math.random()*260;
+      const hitChance=Math.max(.24,Math.min(.72,.76-d*.012));
+      const hit=Math.random()<hitChance;
+      const missSpread=hit?0:Math.max(.7,d*.075);
+      const tracerEnd=aim.clone();
+      if(!hit){
+        tracerEnd.x+=(Math.random()-.5)*missSpread*2;
+        tracerEnd.y+=(Math.random()-.5)*missSpread*.65;
+        tracerEnd.z+=(Math.random()-.5)*missSpread*2;
+      }
+      spawnTracer(muzzle,tracerEnd,bot.team==='blue'?0x62c8ff:0xff694f);
+      playSound('gunshot_ak',.22);
+      if(hit&&target.isPlayer&&bot.team===enemyTeam)damagePlayer(GAME_DAMAGE);
+      else if(hit&&target.bot&&target.bot.alive){
+        target.bot.hp=Math.max(0,target.bot.hp-GAME_DAMAGE);
+        if(target.bot.hp<=0){
+          target.bot.alive=false;scene.remove(target.bot.root);target.bot.nextRespawn=Infinity;
+          addKillFeed(bot.team==='blue'?'СОЮЗНИК':'ПРОТИВНИК',bot.weaponName);
+        }
+      }
+    }
+  }
+  // A dead player spectates a surviving CT teammate until the round is decided.
+  if(spectatorMode){
+    if(!spectatorBot||!spectatorBot.alive)spectatorBot=bots.find(b=>b.alive&&b.team===playerTeam)||null;
+    if(spectatorBot){
+      const p=spectatorBot.root.position, a=spectatorBot.root.rotation.y;
+      camera.position.set(p.x-Math.sin(a)*3.2,2.25,p.z-Math.cos(a)*3.2);
+      camera.lookAt(p.x,1.35,p.z);
+    }
+  }
+  const alliesAlive=bots.some(b=>b.alive&&b.team===playerTeam);
+  const enemiesAlive=bots.some(b=>b.alive&&b.team===enemyTeam);
+  if(!enemiesAlive)endRound(true);
+  else if(!alliesAlive&&!playerAlive)endRound(false);
+}
+let previous=performance.now(),hudClock=0;
+function animate(now){
+  requestAnimationFrame(animate);
+  const dt=Math.min((now-previous)/1000,.04);previous=now;
+  if(pauseMenuOpen){renderer.render(scene,camera);return;}
+  updateOnlinePlayers(dt,now);
+  onlineStateClock+=dt;
+  if(onlineStateClock>=.08){
+    onlineStateClock=0;
+    if(matchActive&&!matchEnded&&playerAlive&&!aimLabActive){
+      window.fableOnlineSend?.({type:'state',x:camera.position.x,y:camera.position.y,z:camera.position.z,yaw:camera.rotation.y,pitch:camera.rotation.x,moving:move.forward||move.back||move.left||move.right,eyeHeight:move.crouch?1.12:1.7,crouching:move.crouch,grounded,weapon,health,armor,ammo,reserve,alive:playerAlive});
+    }
+  }
+  if(matchActive&&roundFreezeSeconds>0){
+    roundFreezeSeconds=Math.max(0,roundFreezeSeconds-dt);
+    buySeconds=Math.max(0,buySeconds-dt);
+    if(buyMenuOpen)$('#buyTimer').textContent=formatTime(buySeconds);
+    if(roundFreezeSeconds===0){notify('БОЙ НАЧАЛСЯ');}
+  }else if(matchActive&&buySeconds>0){buySeconds=Math.max(0,buySeconds-dt);if(buyMenuOpen)$('#buyTimer').textContent=formatTime(buySeconds);}
+  if(matchActive&&buySeconds<=0&&buyMenuOpen){closeBuyMenu();notify('ВРЕМЯ ПОКУПКИ ЗАКОНЧИЛОСЬ');}
+  if(aimLabActive&&matchActive&&!matchEnded)updateAimLabTargets(now);
+  if(!spawnEditorActive&&(controls.isLocked||touchControlsActive)&&matchActive&&!matchEnded&&roundFreezeSeconds<=0){
+    const forward=Number(move.forward)-Number(move.back),side=Number(move.right)-Number(move.left);
+    const movingInput=forward!==0||side!==0;
+    const targetMoveBlend=playerAlive&&movingInput?1:0;
+    playerMoveBlend+=(targetMoveBlend-playerMoveBlend)*Math.min(1,dt*(targetMoveBlend?10:7));
+    const speed=(move.crouch?3.1:(move.shift?7.8:5.2))*dt;
+    const len=Math.hypot(forward,side)||1;
+    if(playerAlive){
+      const oldX=camera.position.x,oldZ=camera.position.z;
+      const moving=movingInput;
+      setLoop('footsteps',moving,.32);
+      if(forward)controls.moveForward(forward/len*speed);
+      if(side)controls.moveRight(side/len*speed);
+      if(collides(camera.position.x,oldZ))camera.position.x=oldX;
+      if(collides(camera.position.x,camera.position.z))camera.position.z=oldZ;
+      velocityY-=16*dt;camera.position.y+=velocityY*dt;
+      const floorEye=((selectedMap==='custom'||selectedMap==='dust2')||selectedMap==='dust2'?customMapGroundY(camera.position.x,camera.position.z):0)+(move.crouch?1.12:1.7);
+      if(camera.position.y<floorEye){camera.position.y=floorEye;velocityY=0;grounded=true;}
+      if(grounded)camera.position.y+=(floorEye-camera.position.y)*Math.min(1,dt*16);
+      if(grounded&&moving)playerWalkPhase+=dt*(move.shift?13:move.crouch?6:9);
+      playerStrafeLean+=(side*.035-playerStrafeLean)*Math.min(1,dt*8);
+    }
+    if((mouseFireHeld||touchFireHeld)&&playerAlive)shoot();
+    if(!playerAlive||(!forward&&!side))setLoop('footsteps',false);
+    if(!aimLabActive)updateBots(dt,now);matchSeconds-=dt;
+    if(matchSeconds<=0){if(aimLabActive){matchSeconds=3600;}else if(isOnlineMatch){if(window.fableOnlineIsHost&&!onlineTimeoutSent){onlineTimeoutSent=true;window.fableOnlineSend?.({type:'round_timeout'});}}else endRound(bots.filter(b=>b.alive&&b.team===playerTeam).length+(playerAlive?1:0)>bots.filter(b=>b.alive&&b.team===enemyTeam).length);}
+    // Weapon sway is cosmetic; the camera is never rotated by the firing animation.
+    recoilKick=Math.max(0,recoilKick-dt*(weapon===1?1.15:1.7));
+    recoilSide*=Math.max(0,1-dt*9);recoilRoll*=Math.max(0,1-dt*10);
+    cameraRecoil=Math.max(0,cameraRecoil-dt*.055);shotBloom=Math.max(0,shotBloom-dt*.012);
+    const recoilDelta=cameraRecoil-appliedCameraRecoil;
+    camera.rotation.x=clamp(camera.rotation.x+recoilDelta,-1.35,1.35);appliedCameraRecoil=cameraRecoil;
+    const walkWave=Math.sin(playerWalkPhase),walkDouble=Math.sin(playerWalkPhase*2);
+    const moveBob=playerMoveBlend*(move.crouch ? .012 : .026);
+    const jumpOffset=grounded?0:clamp((camera.position.y-(move.crouch?1.12:1.7))*.035,-.035,.045);
+    gun.position.y=-.12+walkDouble*moveBob*.55+Math.sin(now*.004)*.002-recoilKick*.62-jumpOffset;
+    gun.position.z=recoilKick*.9+Math.abs(walkWave)*playerMoveBlend*.025;
+    gun.position.x=.1+walkWave*moveBob*.45+recoilSide;
+    gun.rotation.x=-recoilKick*1.35+walkDouble*playerMoveBlend*.018;
+    gun.rotation.y=walkWave*playerMoveBlend*.018;
+    gun.rotation.z=recoilRoll-playerStrafeLean*.42+walkWave*playerMoveBlend*.012;
+    arms.position.set(playerStrafeLean*.18,move.crouch?-.10:0,Math.abs(walkWave)*playerMoveBlend*.018);
+    arms.rotation.set(walkDouble*playerMoveBlend*.012,-playerStrafeLean*.18,playerStrafeLean*.65+walkWave*playerMoveBlend*.012);
+    if(inspectTimer>0){
+      inspectTimer=Math.max(0,inspectTimer-dt);
+      const p=1-inspectTimer/1.15;
+      const wave=Math.sin(Math.PI*p);
+      if(weapon===3){
+        knife.rotation.y=wave*.72;
+        knife.rotation.x=-wave*.38;
+        knife.position.y=wave*.12;
+      }else{
+        gun.rotation.y=wave*.62;
+        gun.rotation.x+=wave*.18;
+        gun.rotation.z+=wave*.12;
+        gun.position.x+=wave*.22;
+        gun.position.y+=wave*.10;
+        gun.position.z-=wave*.18;
+      }
+    }else{
+      knife.rotation.set(0,0,0);
+      knife.position.y=0;
+      gun.rotation.y=0;
+    }
+    hudClock+=dt;if(hudClock>.25){hudClock=0;$('#timer').textContent=formatTime(matchSeconds);}
+  }
+  renderer.render(scene,camera);
+}
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();if(renderer.domElement.parentElement===menuCharacterStage)sizeMenuCharacterView();else{renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio||1,touchControlsActive?1:1.25));}});
+hudUpdate();requestAnimationFrame(animate);
+
+
+function purchaseItem(item){
+  if(!buyMenuOpen||!matchActive||item.disabled||buySeconds<=0){
+    $('#buyMessage').textContent='Покупка сейчас недоступна';return;
+  }
+  if(money<item.price){
+    $('#buyMessage').textContent='Не хватает $'+(item.price-money)+' для покупки';return;
+  }
+  if(item.action==='armor'){armor=100;hasHelmet=false;}
+  else if(item.action==='helmet'){armor=100;hasHelmet=true;}
+  else if(item.action==='ak'){
+    ownedWeapons.add(1);persistOwnedWeapons();ammoPools[1]={ammo:30,reserve:90};setWeapon(1);
+  }
+  else if(item.action==='usp'){
+    ownedWeapons.add(2);persistOwnedWeapons();ammoPools[2]={ammo:12,reserve:36};setWeapon(2);
+  }
+  else if(item.action.startsWith('weapon_')){
+    const id=Number(item.action.slice(7)),def=weaponDefs[id];
+    if(!def){ $('#buyMessage').textContent='Оружие пока недоступно';return; }
+    ownedWeapons.add(id);persistOwnedWeapons();ammoPools[id]={ammo:def.mag,reserve:def.reserve};setWeapon(id);
+  }
+  else if(item.action==='ammo'){
+    const pool=ammoPools[weapon],def=weaponDefs[weapon];
+    if(!pool||!def||weapon===3){$('#buyMessage').textContent='Для этого предмета нет боезапаса';return;}
+    if(pool.reserve>=def.reserve){$('#buyMessage').textContent='Запас патронов уже полный';return;}
+    pool.reserve=def.reserve;reserve=pool.reserve;ammo=pool.ammo;
+  }
+  else if(item.action==='medkit'){if(health>=100){$('#buyMessage').textContent='Здоровье уже полное';return;}health=Math.min(100,health+50);}
+  else {$('#buyMessage').textContent='Этот предмет пока не добавлен в игру';return;}
+  money-=item.price;playSound('weapon_buy',.65);
+  $('#buyMessage').textContent='КУПЛЕНО: '+item.name;
+  hudUpdate();renderBuyMenu();
+}
+function openBuyMenu(){
+  if(!matchActive||matchEnded||buySeconds<=0||!playerAlive||buyMenuOpen)return;
+  buyMenuOpen=true;buyMenu.classList.add('open');buyMenu.setAttribute('aria-hidden','false');
+  renderBuyMenu();controls.unlock();menu.style.display='none';hud.style.display='block';
+}
+function closeBuyMenu(){
+  if(!buyMenuOpen)return;
+  buyMenuOpen=false;buyMenu.classList.remove('open');buyMenu.setAttribute('aria-hidden','true');
+  if(matchActive&&!matchEnded&&playerAlive)controls.lock();
+}
+document.querySelector('#buyClose').addEventListener('click',closeBuyMenu);
+document.querySelector('#buyShortcut').addEventListener('click',openBuyMenu);
+document.addEventListener('click',event=>{if(event.target.closest('button'))playSound('menu_click',.3);});
+document.querySelectorAll('.buy-tabs button').forEach(button=>button.addEventListener('click',()=>{
+  buyTab=button.dataset.tab;document.querySelectorAll('.buy-tabs button').forEach(b=>b.classList.toggle('active',b===button));selectedBuyItem=null;renderBuyMenu();
+}));
+document.querySelector('#buyPurchase').addEventListener('click',()=>{if(selectedBuyItem)purchaseItem(selectedBuyItem);});
++money+' / 
+  $('#buyTimer').textContent=formatTime(buySeconds);
+  $('#buyTeamLabel').textContent='СТОРОНА · '+(playerTeam==='blue'?'КТ':'Т');
+  buyGrid.innerHTML='';
+  const items=buyItems[buyTab]||[];
+  items.forEach((item,index)=>{
+    const card=document.createElement('button');
+    const unaffordable=money<item.price;
+    card.className='buy-card';
+    card.dataset.index=String(index);
+    card.disabled=false;
+    card.classList.toggle('coming-soon',!!item.disabled);
+    card.classList.toggle('unaffordable',!item.disabled&&unaffordable);
+    card.setAttribute('aria-label',item.name+' — $'+item.price);
+    const shape=shopShapes[item.name]||'<circle cx="60" cy="36" r="13"/>';
+    card.innerHTML='<span class="slot">'+String(index+1).padStart(2,'0')+'</span><span class="item-name"></span><span class="shop-preview"><svg viewBox="0 0 120 70" role="img" aria-label="Миниатюра"><g fill="currentColor" stroke="#111820" stroke-width="1.5" stroke-linejoin="round">'+shape+'</g></svg></span><span class="price"></span>';
+    card.querySelector('.item-name').textContent=item.name;
+    card.querySelector('.price').textContent='$'+item.price+(unaffordable?' · НЕ ХВАТАЕТ':'');
+    card.addEventListener('click',()=>updateBuyPreview(item));
+    buyGrid.appendChild(card);
+  });
+  const current=items.includes(selectedBuyItem)?selectedBuyItem:(items.find(item=>!item.disabled&&item.action)||items[0]);
+  updateBuyPreview(current||null);
+}
+function saveActiveWeaponAmmo(){
+  if(weapon===3)return;
+  if(!ammoPools[weapon])ammoPools[weapon]={ammo:ammo,reserve:reserve};
+  ammoPools[weapon].ammo=ammo;
+  ammoPools[weapon].reserve=reserve;
+}
+function syncWeaponModels(){
+  akModel.visible=weapon===1;
+  uspModel.visible=weapon===2;
+  for(const [id,model] of Object.entries(extraWeaponModels))model.visible=weapon===Number(id);
+  gun.visible=playerAlive&&weapon!==3;
+  arms.visible=playerAlive;
+  knife.visible=playerAlive&&weapon===3;
+}
+function setWeapon(n){
+  n=Number(n);
+  if(!weaponDefs[n])return;
+  // Switching slots never removes a purchased weapon or grants ownership.
+  if(!aimLabActive&&n!==3&&!ownedWeapons.has(n)){
+    notify('СНАЧАЛА КУПИ ОРУЖИЕ В МАГАЗИНЕ · B');
+    return;
+  }
+  if(weapon!==n&&matchActive)playSound(n===2?'draw_usp':'weapon_switch',.45);
+  saveActiveWeaponAmmo();
+  weapon=n;reloading=false;reloadToken++;if(n!==8)setAwpScope(false);
+  if(n!==3){
+    const def=weaponDefs[n];
+    if(!ammoPools[n])ammoPools[n]={ammo:def.mag,reserve:def.reserve};
+    ammo=ammoPools[n].ammo;
+    reserve=ammoPools[n].reserve;
+  }else{
+    ammo=0;reserve=0;
+  }
+  syncWeaponModels();
+  if(!aimLabActive)window.fableOnlineSend?.({type:'action',action:'weapon',weapon:n});
+  hudUpdate();
+}
+function reload(){
+  const def=weaponDefs[weapon];
+  if(weapon===3||reloading||ammo>=def.mag||reserve<=0||!matchActive)return;
+  reloading=true;const token=++reloadToken;window.fableOnlineSend?.({type:'action',action:'reload',weapon});notify('ПЕРЕЗАРЯДКА');
+  const reloadSounds={1:'reload_ak',4:'reload_glock',5:'reload_deagle',6:'reload_ump45',7:'reload_m4a1s',10:'reload_p90'};
+  const reloadSound=reloadSounds[weapon];
+  if(reloadSound)playSound(reloadSound,.75);
+  setTimeout(()=>{
+    if(token!==reloadToken)return;
+    const count=Math.min(def.mag-ammo,reserve);ammo+=count;reserve-=count;saveActiveWeaponAmmo();reloading=false;hudUpdate();
+  },def.reload);
+}
+function collides(x,z,r=.38){
+  const mapScale=selectedMap==='sandstone'?.78:1;
+  const boundX=selectedMap==='urban'?47.2:38.2*mapScale,boundZ=selectedMap==='urban'?47.2:37.2*mapScale;
+  const minX=-boundX,maxX=boundX,minZ=-boundZ,maxZ=boundZ;
+  if(x<minX+r||x>maxX-r||z<minZ+r||z>maxZ-r)return true;
+  return solids.some(s=>x+r>s.minX&&x-r<s.maxX&&z+r>s.minZ&&z-r<s.maxZ);
+}
+function findBotPath(sx,sz,tx,tz){
+  const cell=1.6,min=-48,count=60,total=count*count;
+  const index=(x,z)=>z*count+x;
+  const coord=(v)=>min+(v+.5)*cell;
+  const sxg=Math.max(0,Math.min(count-1,Math.floor((sx-min)/cell)));
+  const szg=Math.max(0,Math.min(count-1,Math.floor((sz-min)/cell)));
+  const start=index(sxg,szg),parent=new Int32Array(total);parent.fill(-2);
+  const queue=new Int32Array(total);let head=0,tail=0,goal=-1;
+  queue[tail++]=start;parent[start]=-1;
+  const dirs=[[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[1,-1],[-1,1],[1,1]];
+  while(head<tail){
+    const cur=queue[head++],cx=cur%count,cz=Math.floor(cur/count),wx=coord(cx),wz=coord(cz);
+    if(Math.hypot(wx-tx,wz-tz)<=2.35){goal=cur;break;}
+    for(const [ox,oz] of dirs){
+      const nx=cx+ox,nz=cz+oz;if(nx<0||nz<0||nx>=count||nz>=count)continue;
+      const ni=index(nx,nz);if(parent[ni]!==-2)continue;
+      const px=coord(nx),pz=coord(nz);
+      if(collides(px,pz,.43))continue;
+      if(ox&&oz&&(collides(coord(cx+ox),wz,.43)||collides(wx,coord(cz+oz),.43)))continue;
+      parent[ni]=cur;queue[tail++]=ni;
+    }
+  }
+  if(goal<0)return [];
+  const route=[];for(let at=goal;at!==start&&at>=0;at=parent[at])route.push({x:coord(at%count),z:coord(Math.floor(at/count))});
+  route.reverse();return route;
+}
+function respawnPlayer(){
+  const occupied=bots.filter(b=>b.alive&&b.team===playerTeam).map(b=>({x:b.root.position.x,z:b.root.position.z}));
+  const p=chooseSpawn(playerTeam,null,occupied);camera.position.set(p[0],playerSpawnY(p[0],p[1]),p[1]);velocityY=0;grounded=true;health=100;armor=0;
+  playerInvulnerableUntil=performance.now()+2200;hudUpdate();notify('ВОЗРОЖДЕНИЕ');
+}
+function damagePlayer(amount,killerId=null){
+  if(!playerAlive||performance.now()<playerInvulnerableUntil||!matchActive)return;
+  playSound('player_hit',.65);
+  const absorbed=Math.min(armor,amount*.65);
+  armor=Math.round(Math.max(0,armor-absorbed));
+  health=Math.round(Math.max(0,health-(amount-absorbed)));hudUpdate();
+  if(health===0){
+    deaths++;playerAlive=false;spectatorMode=true;
+    playSound('player_death',.55);
+    gun.visible=false;arms.visible=false;knife.visible=false;
+    spectatorBot=bots.find(b=>b.alive&&b.team===playerTeam)||null;
+    notify('ВЫ УБИТЫ — РЕЖИМ НАБЛЮДАТЕЛЯ');
+    window.fableOnlineSend?.({type:'death',killerId});
+    hudUpdate();
+  }
+}
+function killBot(bot){
+  if(!bot.alive)return;bot.alive=false;scene.remove(bot.root);kills++;awardKillReward(bot.team);
+  addKillFeed('ВЫ',weaponDefs[weapon]?.name||'AK-47');
+  notify('ПРОТИВНИК УСТРАНЁН');
+  bot.nextRespawn=Infinity;
+}
+function clearShot(from,to){
+  // Проверяем отрезок выстрела по реальным мировым границам всех твёрдых
+  // объектов карты. Box3 учитывает масштаб mapRoot и не зависит от Raycaster.
+  const delta=new THREE.Vector3().subVectors(to,from);
+  const distance=delta.length();
+  if(distance<0.05)return true;
+  const ray=new THREE.Ray(from,delta.multiplyScalar(1/distance));
+  const box=new THREE.Box3();
+  const hitPoint=new THREE.Vector3();
+  for(const solid of solids){
+    const mesh=solid.mesh;
+    mesh.updateWorldMatrix(true,false);
+    box.setFromObject(mesh);
+    if(!box.isEmpty()&&ray.intersectBox(box,hitPoint)){
+      const hitDistance=from.distanceTo(hitPoint);
+      // Не считаем касание самой цели/последних сантиметров препятствием.
+      if(hitDistance>0.08&&hitDistance<distance-0.18)return false;
+    }
+  }
+  return true;
+}
+function shoot(){
+  if((!controls.isLocked&&!touchControlsActive)||!matchActive||matchEnded||!playerAlive||roundFreezeSeconds>0)return;
+  if(aimLabActive){aimLabShoot();return;}
+  const now=performance.now(),def=weaponDefs[weapon];
+  if(now-lastShot<def.delay||reloading)return;
+  lastShot=now;
+  window.fableOnlineSend?.({type:'action',action:'fire'});
+  if(weapon!==3){
+    const rifle=[1,6,7,9,10].includes(weapon),sniper=weapon===8,heavy=weapon===5;
+    recoilKick=Math.min(recoilKick+(sniper?.11:rifle?.075:heavy?.085:.035),.30);
+    recoilSide+=(Math.random()-.5)*(rifle?.035:heavy?.028:.014);
+    recoilRoll+=(Math.random()-.5)*.018;
+    cameraRecoil=Math.min(cameraRecoil+(sniper?.028:rifle?.014:heavy?.018:.006),.16);
+    shotBloom=Math.min(shotBloom+(sniper?.0004:rifle?.0032:heavy?.004:.0012),.025);
+  }
+  if(weapon===3){
+    playSound('knife_swing',.65);
+    const candidates=bots.filter(b=>b.alive&&b.team===enemyTeam);
+    const target=candidates.map(b=>({b,d:camera.position.distanceTo(b.root.position)})).filter(o=>o.d<2.7).sort((a,b)=>a.d-b.d)[0];
+    if(target){target.b.hp=Math.max(0,target.b.hp-GAME_DAMAGE);if(target.b.hp<=0)killBot(target.b);else notify('ПОПАДАНИЕ');}else notify('СЛИШКОМ ДАЛЕКО');
+    knife.rotation.x=-.8;setTimeout(()=>knife.rotation.x=0,130);return;
+  }
+  if(ammo<=0){notify('НЕТ ПАТРОНОВ — НАЖМИ R');return;}
+  const shotSounds={1:'gunshot_ak',2:'gunshot_usp',4:'gunshot_glock',5:'gunshot_deagle',6:'gunshot_ump45',7:'gunshot_m4a1s',10:'gunshot_p90'};
+  const shotSound=shotSounds[weapon];
+  if(shotSound)playSound(shotSound,.72);
+  ammo--;saveActiveWeaponAmmo();hudUpdate();
+  const airbornePenalty=grounded?0:0.03;
+  const spread=def.spread+shotBloom+airbornePenalty;
+  // Randomized shot dispersion grows during sustained fire and settles after a pause.
+  raycaster.setFromCamera(new THREE.Vector2((Math.random()-.5)*spread,(Math.random()-.5)*spread),camera);
+  raycaster.far=140;
+  const parts=[];for(const b of bots)if(b.alive)b.root.traverse(o=>{if(o.isMesh)parts.push(o);});
+  const remoteParts=[];for(const remote of remotePlayers.values())remote.root.traverse(o=>{if(o.isMesh)remoteParts.push(o);});
+  const hits=raycaster.intersectObjects([...parts,...remoteParts,...solids.map(s=>s.mesh)],false);
+  const tracerStart=raycaster.ray.origin.clone();
+  const tracerEnd=hits.length?hits[0].point.clone():tracerStart.clone().add(raycaster.ray.direction.clone().multiplyScalar(140));
+  spawnTracer(tracerStart,tracerEnd,0xffd36a);
+  if(hits.length){
+    const hit=hits[0];
+    const remoteTarget=hit.object.userData.playerId;
+    if(remoteTarget&&remoteTarget!==window.fableOnlinePlayerId){
+      const zone=hit.object===remotePlayers.get(remoteTarget)?.root.children[1]?'head':'body';
+      const damage=weapon===8?100:Math.max(1,Math.round(GAME_DAMAGE*(zone==='head'?2:1)));
+      window.fableOnlineSend?.({type:'action',action:'hit',targetId:remoteTarget,damage,weapon,zone});
+      notify('ПОПАДАНИЕ ПО ИГРОКУ');
+    }
+    const bot=bots.find(b=>b.alive&&b.root.getObjectById(hit.object.id));
+    if(bot){
+      if(bot.team===playerTeam){}
+      else {
+        const zone=hit.object.userData.hitZone||'body';
+        if(zone==='head')playSound('headshot',.32);
+        const zoneMultiplier=zone==='head'?3:zone==='legs'?.75:1;
+        // Все виды оружия используют одинаковый базовый урон; зона попадания даёт общий множитель.
+        const dealt=weapon===8?100:Math.max(1,Math.round(GAME_DAMAGE*zoneMultiplier));
+        bot.hp=Math.max(0,bot.hp-dealt);
+        if(bot.hp<=0)killBot(bot);
+      }
+    }
+  }
+  // Recoil moves the weapon model only; camera orientation remains controlled by mouse input.
+}
+async function startMatch(){
+  if((selectedMap==='custom'||selectedMap==='dust2')){
+    try{notify(selectedMap==='dust2'?'ЗАГРУЗКА CS DUST 2…':'ЗАГРУЗКА ПОЛЬЗОВАТЕЛЬСКОЙ КАРТЫ…');await loadCustomMap();}
+    catch(error){console.error(error);notify('ОШИБКА КАРТЫ: '+error.message);throw error;}
+  }
+  setLoop('menu_music',false);
+  aimLabActive=selectedMap==='aimlab';aimLabShots=0;aimLabHits=0;aimLabLastShot=0;aimLabWeaponIndex=0;
+  kills=0;deaths=0;health=100;armor=0;money=START_MONEY;lossStreak=0;buySeconds=aimLabActive?0:15;roundFreezeSeconds=aimLabActive?0:6;hasHelmet=false;resetRoundAmmo(true);setWeapon(aimLabActive?1:2);playerAlive=true;spectatorMode=false;spectatorBot=null;gun.visible=!aimLabActive&&weapon!==3;arms.visible=!aimLabActive;knife.visible=!aimLabActive&&weapon===3;matchSeconds=aimLabActive?3600:100;matchEnded=false;matchActive=true;roundNumber=1;roundsBlue=0;roundsRed=0;
+  camera.rotation.order='YXZ';camera.rotation.set(0,0,0,'YXZ');recoilKick=0;recoilSide=0;recoilRoll=0;cameraRecoil=0;appliedCameraRecoil=0;shotBloom=0;
+  const p=assignRoundSpawns();camera.position.set(p[0],1.7,p[1]);hudUpdate();playSound('round_start',.8);
+  if(aimLabActive){createAimLabPanel();for(const t of aimLabTargets)resetAimLabTarget(t);notify('AIM LAB · ПОПАДАЙ ПО СВЕТЯЩИМСЯ СФЕРАМ');}else{clearAimLabPanel();notify('ЗАКУПКА · СТАРТ ЧЕРЕЗ 6 СЕКУНД');}
+  menu.style.display='none';hud.style.display='block';enterGameplay();
+}
+window.rebornStartMatch=startMatch;
+function onlineApplyRoundEnd(data){
+  if(!isOnlineMatch||!matchActive)return;
+  matchActive=false;onlineTimeoutSent=false;roundsBlue=Number(data.score?.CT)||0;roundsRed=Number(data.score?.T)||0;
+  const onlineWon=data.winner===(playerTeam==='blue'?'CT':'T');
+  if(data.winner){if(onlineWon)lossStreak=0;else lossStreak=Math.min(4,lossStreak+1);const reward=onlineWon?2300:[1400,1900,2400,2900,3400][lossStreak-1];addMoney(reward);notify((onlineWon?'РАУНД ЗА ВАМИ':'РАУНД ЗА ПРОТИВНИКОМ')+' · +playSound('round_lose',.65);notify(data.winner?(data.winner===(playerTeam==='blue'?'CT':'T')?'РАУНД ЗА ВАМИ':'РАУНД ЗА ПРОТИВНИКОМ'):'НИЧЬЯ В РАУНДЕ');
+  if(roundsBlue>=13||roundsRed>=13){endMatch(playerTeam==='blue'?roundsBlue>roundsRed:roundsRed>roundsBlue);return;}
+  if(window.fableOnlineIsHost)setTimeout(()=>window.fableOnlineSend?.({type:'next_round'}),2300);
+}
+function onlineApplyRoundStart(data){
+  if(!isOnlineMatch)return;
+  roundNumber=Number(data.round)||roundNumber+1;roundsBlue=Number(data.score?.CT)||0;roundsRed=Number(data.score?.T)||0;
+  health=100;armor=0;buySeconds=15;roundFreezeSeconds=6;matchSeconds=100;playerAlive=true;spectatorMode=false;spectatorBot=null;onlineTimeoutSent=false;
+  resetRoundAmmo();setWeapon(weapon);gun.visible=weapon!==3;arms.visible=true;knife.visible=weapon===3;
+  const p=assignRoundSpawns();camera.position.set(p[0],1.7,p[1]);playerInvulnerableUntil=performance.now()+1800;matchActive=true;matchEnded=false;hudUpdate();enterGameplay();notify('РАУНД '+roundNumber+' · ЗАКУПКА');
+}
+window.rebornOnlineRoundEnd=onlineApplyRoundEnd;window.rebornOnlineRoundStart=onlineApplyRoundStart;
+function endRound(won){
+  if(isOnlineMatch||!matchActive||matchEnded)return;matchActive=false;
+  if(won){if(playerTeam==='blue')roundsBlue++;else roundsRed++;}else{if(playerTeam==='blue')roundsRed++;else roundsBlue++;}
+  if(won)lossStreak=0;else lossStreak=Math.min(4,lossStreak+1);
+  const roundReward=won?2300:[1400,1900,2400,2900,3400][lossStreak-1];addMoney(roundReward);
+  hudUpdate();playSound(won?'round_win':'round_lose',.8);notify((won?'РАУНД ЗА ВАМИ':'РАУНД ЗА ПРОТИВНИКОМ')+' · +$'+roundReward);
+  if(roundsBlue>=13||roundsRed>=13){endMatch(playerTeam==='blue'?roundsBlue>roundsRed:roundsRed>roundsBlue);return;}
+  roundNumber++;setTimeout(()=>{if(matchEnded)return;health=100;armor=0;buySeconds=15;roundFreezeSeconds=6;resetRoundAmmo();setWeapon(weapon);playerAlive=true;spectatorMode=false;spectatorBot=null;gun.visible=weapon!==3;arms.visible=true;knife.visible=weapon===3;kills=0;matchSeconds=100;const p=assignRoundSpawns();camera.position.set(p[0],1.7,p[1]);playerInvulnerableUntil=performance.now()+1800;matchActive=true;hudUpdate();enterGameplay();notify('ЗАКУПКА · СТАРТ ЧЕРЕЗ 6 СЕКУНД');},2200);
+}
+function endMatch(won){
+  if(matchEnded)return;matchEnded=true;matchActive=false;clearAimLabPanel();playSound(won?'round_win':'round_lose',.9);notify(won?'ПОБЕДА В МАТЧЕ':'ПОРАЖЕНИЕ');
+  setTimeout(()=>{controls.unlock();setLoop('menu_music',true,.35);menu.style.display='grid';$('#menuTitle').textContent=won?'ПОБЕДА':'МАТЧ ОКОНЧЕН';$('#menuText').textContent='Результат: '+kills+' фрагов · '+deaths+' смертей. Нажми, чтобы сыграть ещё раз.';},1200);
+}
+function openExitConfirm(){
+  if(!matchActive||matchEnded||exitConfirmOpen)return;
+  exitConfirmOpen=true;pauseMenuOpen=true;mouseFireHeld=false;touchFireHeld=false;
+  move.forward=move.back=move.left=move.right=move.shift=move.crouch=false;
+  const dialog=$('#exitConfirm');dialog.classList.add('visible');dialog.setAttribute('aria-hidden','false');
+  if(controls.isLocked)controls.unlock();
+}
+function closeExitConfirm(){
+  if(!exitConfirmOpen)return;
+  exitConfirmOpen=false;pauseMenuOpen=false;
+  const dialog=$('#exitConfirm');dialog.classList.remove('visible');dialog.setAttribute('aria-hidden','true');
+  if(matchActive&&!matchEnded&&playerAlive)enterGameplay();
+}
+function confirmExitMatch(){
+  exitConfirmOpen=false;pauseMenuOpen=false;matchActive=false;matchEnded=true;clearAimLabPanel();buyMenuOpen=false;
+  $('#exitConfirm').classList.remove('visible');$('#exitConfirm').setAttribute('aria-hidden','true');
+  $('#buyMenu').classList.remove('open');$('#buyMenu').setAttribute('aria-hidden','true');
+  controls.unlock();setLoop('menu_music',true,.35);hud.style.display='none';menu.style.display='grid';
+  $('#menuTitle').innerHTML='МАТЧ <em>ЗАВЕРШЁН</em>';
+  $('#menuText').textContent='Ты покинул матч. Нажми «Играть», чтобы начать новый.';
+  
+}
+$('#exitContinue').addEventListener('click',closeExitConfirm);
+$('#exitLeave').addEventListener('click',confirmExitMatch);
+$('#pauseSettings').addEventListener('click',()=>{
+  const modal=$('#settingsModal');
+  modal.classList.add('visible');modal.setAttribute('aria-hidden','false');
+});
+
+controls.addEventListener('lock',()=>{setLoop('menu_music',false);menu.style.display='none';hud.style.display='block';});
+controls.addEventListener('unlock',()=>{setLoop('footsteps',false);if(buyMenuOpen||exitConfirmOpen)return;if(!matchEnded&&!matchActive){leaveGameplayTouchUI();setLoop('menu_music',true,.35);menu.style.display='grid';hud.style.display='none';}});
+addEventListener('keydown',e=>{
+  if(e.code==='F6'){if(!e.repeat)toggleSpawnEditor();return;}
+  if(spawnEditorActive)return;
+  if(e.code==='KeyW')move.forward=true;if(e.code==='KeyS')move.back=true;
+  if(e.code==='KeyA')move.left=true;if(e.code==='KeyD')move.right=true;
+  if(e.code==='ShiftLeft'||e.code==='ShiftRight')move.shift=true;
+  if(e.code==='KeyC')move.crouch=true;
+  if(e.code==='Space'&&grounded&&controls.isLocked&&roundFreezeSeconds<=0){playSound('jump',.55);velocityY=6.2;grounded=false;}
+  if(e.code==='KeyB'){if(buyMenuOpen)closeBuyMenu();else openBuyMenu();return;}
+  if(e.code==='Escape'&&buyMenuOpen){e.preventDefault();closeBuyMenu();return;}
+  if(e.code==='Escape'&&matchActive&&!matchEnded){e.preventDefault();e.stopImmediatePropagation();openExitConfirm();return;}
+  if(e.code==='KeyR')reload();
+  if(e.code==='KeyF'&&controls.isLocked&&matchActive&&playerAlive&&!buyMenuOpen&&inspectTimer<=0)inspectTimer=1.15;
+  if(e.code==='Digit1')setWeapon(1);
+  if(e.code==='Digit2')setWeapon(2);if(e.code==='Digit3')setWeapon(3);
+  if(e.code==='Digit4')setWeapon(4);if(e.code==='Digit5')setWeapon(5);
+  if(e.code==='Digit6')setWeapon(6);if(e.code==='Digit7')setWeapon(7);if(e.code==='Digit8')setWeapon(8);
+  if(e.code==='Digit9')setWeapon(9);if(e.code==='Digit0')setWeapon(10);
+});
+addEventListener('keyup',e=>{
+  if(e.code==='KeyW')move.forward=false;if(e.code==='KeyS')move.back=false;
+  if(e.code==='KeyA')move.left=false;if(e.code==='KeyD')move.right=false;
+  if(e.code==='ShiftLeft'||e.code==='ShiftRight')move.shift=false;
+  if(e.code==='KeyC')move.crouch=false;
+});
+addEventListener('mousedown',e=>{
+  if(e.button===2){if(weapon===8)setAwpScope(true);return;}
+  if(e.button!==0)return;
+  mouseFireHeld=true;
+  shoot();
+});
+addEventListener('mouseup',e=>{if(e.button===0)mouseFireHeld=false;if(e.button===2)setAwpScope(false);});
+addEventListener('blur',()=>{mouseFireHeld=false;});
+document.addEventListener('pointerlockchange',()=>{if(!controls.isLocked)mouseFireHeld=false;});
+function updateBots(dt,now){
+  if(roundFreezeSeconds>0)return;
+  const living=bots.filter(b=>b.alive);
+  // Solid body separation: resolve overlap several times before AI movement.
+  const bodyGap=1.02;
+  for(let pass=0;pass<3;pass++){
+    for(let i=0;i<living.length;i++)for(let j=i+1;j<living.length;j++){
+      const a=living[i].root.position,b=living[j].root.position;
+      let dx=b.x-a.x,dz=b.z-a.z,d=Math.hypot(dx,dz);
+      if(d>=bodyGap)continue;
+      if(d<.001){dx=(i%2?1:-1);dz=(j%2?1:-1);d=Math.hypot(dx,dz);}
+      const overlap=bodyGap-d,ux=dx/d,uz=dz/d;
+      const ax=a.x-ux*overlap*.5,az=a.z-uz*overlap*.5;
+      const bx=b.x+ux*overlap*.5,bz=b.z+uz*overlap*.5;
+      const canA=!collides(ax,az,.42),canB=!collides(bx,bz,.42);
+      if(canA&&canB){a.x=ax;a.z=az;b.x=bx;b.z=bz;}
+      else if(canA){a.x-=ux*overlap;a.z-=uz*overlap;}
+      else if(canB){b.x+=ux*overlap;b.z+=uz*overlap;}
+    }
+  }
+  for(const bot of bots){
+    if(!bot.alive)continue;
+    const pos=bot.root.position;
+    let target=null,dist=Infinity;
+    if(bot.team!==playerTeam){
+      if(playerAlive){
+        target={position:camera.position,isPlayer:true};
+        dist=Math.hypot(camera.position.x-pos.x,camera.position.z-pos.z);
+      }
+      for(const ally of living){
+        if(!ally.alive||ally.team!==playerTeam)continue;
+        const d=Math.hypot(ally.root.position.x-pos.x,ally.root.position.z-pos.z);
+        if(d<dist){dist=d;target={position:ally.root.position,bot:ally};}
+      }
+    }else{
+      // CT teammates hunt only red-team bots; never treat the player as an enemy or follow target.
+      for(const enemy of living){
+        if(enemy===bot||!enemy.alive||enemy.team===bot.team)continue;
+        const d=Math.hypot(enemy.root.position.x-pos.x,enemy.root.position.z-pos.z);
+        if(d<dist){dist=d;target={position:enemy.root.position,bot:enemy};}
+      }
+    }
+    // Цель каждый кадр выбирается по ближайшему противнику; фиксированных маршрутных точек нет.
+    bot.phase+=dt*7;
+    const combatRange=40;
+    const movingBot=dist>combatRange;
+    if(bot.mixer){bot.mixer.update(dt);setTeamCharacterAnimation(bot,movingBot?'run':'idle');}
+    const stride=movingBot?Math.sin(bot.phase)*.52:0;
+    bot.legs[0].rotation.x=stride;bot.legs[1].rotation.x=-stride;
+    bot.feet[0].rotation.x=-stride*.42;bot.feet[1].rotation.x=stride*.42;
+    bot.arms[0].rotation.x=-stride*.48;bot.arms[1].rotation.x=stride*.48;
+    bot.torso.position.y=1.28+(movingBot?Math.abs(Math.sin(bot.phase*2))*.035:0);
+    bot.chest.position.y=1.42+(movingBot?Math.abs(Math.sin(bot.phase*2))*.035:0);
+    bot.head.position.y=1.88+(movingBot?Math.abs(Math.sin(bot.phase*2))*.035:0);
+    if(!target)continue;
+    const dx=target.position.x-pos.x,dz=target.position.z-pos.z,d=Math.hypot(dx,dz);
+    // Rebuild a compact grid route when needed; target motion alone does not force a full search every frame.
+    if(now>bot.pathAt||!bot.path.length||!bot.pathTarget||Math.hypot(target.position.x-bot.pathTarget.x,target.position.z-bot.pathTarget.z)>2.2){
+      bot.path=findBotPath(pos.x,pos.z,target.position.x,target.position.z);
+      bot.pathTarget={x:target.position.x,z:target.position.z};bot.pathCursor=0;bot.pathAt=now+620+(bot.index%4)*75;
+    }
+    while(bot.pathCursor<bot.path.length&&Math.hypot(bot.path[bot.pathCursor].x-pos.x,bot.path[bot.pathCursor].z-pos.z)<1.05)bot.pathCursor++;
+    const waypoint=bot.path[bot.pathCursor]||target.position;
+    const moveDx=waypoint.x-pos.x,moveDz=waypoint.z-pos.z;
+    bot.root.rotation.y=Math.atan2(dx,dz);
+    const muzzle=pos.clone().add(new THREE.Vector3(Math.sin(bot.root.rotation.y)*.48,1.55,Math.cos(bot.root.rotation.y)*.48));
+    const aim=target.position.clone?target.position.clone():new THREE.Vector3(target.position.x,1.25,target.position.z);
+    aim.y=target.isPlayer?camera.position.y:1.25;
+    const hasSight=clearShot(muzzle,aim);
+    if(d>combatRange||!hasSight){
+      const waypointDistance=Math.hypot(moveDx,moveDz);
+      const step=Math.min(4.6*dt,Math.max(.12,waypointDistance-.48));
+      const baseAngle=Math.atan2(moveDx,moveDz);
+      if(now>(bot.nextThink||0)){
+        bot.nextThink=now+850+Math.random()*900;
+        bot.pathBias=Math.random()<.5?-1:1;
+      }
+      // Бот сам выбирает направление обхода: проверяет несколько углов,
+      // избегает стен и союзников, но продолжает двигаться к выбранному врагу.
+      const bias=bot.pathBias||1;
+      const offsets=[0,bias*.42,-bias*.42,bias*.88,-bias*.88,bias*1.35,-bias*1.35,bias*2.05,-bias*2.05,bias*2.7,-bias*2.7,Math.PI];
+      let best=null,bestScore=Infinity;
+      for(const offset of offsets){
+        const angle=baseAngle+offset;
+        const vx=Math.sin(angle),vz=Math.cos(angle);
+        const nx=pos.x+vx*step,nz=pos.z+vz*step;
+        if(collides(nx,nz,.38))continue;
+        let crowdPenalty=0,blocked=false;
+        for(const other of living){
+          if(other===bot||!other.alive)continue;
+          const od=Math.hypot(nx-other.root.position.x,nz-other.root.position.z);
+          const current=Math.hypot(pos.x-other.root.position.x,pos.z-other.root.position.z);
+          if(od<1.02&&(current>=1.02||od<current-.005)){blocked=true;break;}
+          if(od<1.35)crowdPenalty+=(1.35-od)*1.8;
+        }
+        if(blocked)continue;
+        const remaining=Math.hypot(waypoint.x-nx,waypoint.z-nz);
+        const score=remaining+Math.abs(offset)*.38+crowdPenalty+Math.random()*.035;
+        if(score<bestScore){bestScore=score;best=[nx,nz];}
+      }
+      if(best){pos.x=best[0];pos.z=best[1];}
+      else{
+        bot.path=[];bot.pathAt=0;bot.pathBias=-(bot.pathBias||1);
+        const angle=baseAngle+(bot.pathBias||1)*Math.PI/2;
+        const nx=pos.x+Math.sin(angle)*step,nz=pos.z+Math.cos(angle)*step;
+        const teammateClear=living.every(other=>other===bot||!other.alive||Math.hypot(nx-other.root.position.x,nz-other.root.position.z)>=1.02);
+        if(!collides(nx,nz,.42)&&teammateClear)pos.set(nx,0,nz);
+      }
+      const moved=Math.hypot(pos.x-bot.lastX,pos.z-bot.lastZ);
+      if(moved<.025)bot.stuckTime=(bot.stuckTime||0)+dt;else bot.stuckTime=0;
+      bot.lastX=pos.x;bot.lastZ=pos.z;
+      if(bot.stuckTime>.72){bot.path=[];bot.pathAt=0;bot.pathCursor=0;bot.pathBias=-(bot.pathBias||1);bot.stuckTime=0;bot.nextThink=0;}
+    }else if(hasSight&&now>bot.nextShot){
+      bot.nextShot=now+(bot.team==='blue'?520:560)+Math.random()*260;
+      const hitChance=Math.max(.24,Math.min(.72,.76-d*.012));
+      const hit=Math.random()<hitChance;
+      const missSpread=hit?0:Math.max(.7,d*.075);
+      const tracerEnd=aim.clone();
+      if(!hit){
+        tracerEnd.x+=(Math.random()-.5)*missSpread*2;
+        tracerEnd.y+=(Math.random()-.5)*missSpread*.65;
+        tracerEnd.z+=(Math.random()-.5)*missSpread*2;
+      }
+      spawnTracer(muzzle,tracerEnd,bot.team==='blue'?0x62c8ff:0xff694f);
+      playSound('gunshot_ak',.22);
+      if(hit&&target.isPlayer&&bot.team===enemyTeam)damagePlayer(GAME_DAMAGE);
+      else if(hit&&target.bot&&target.bot.alive){
+        target.bot.hp=Math.max(0,target.bot.hp-GAME_DAMAGE);
+        if(target.bot.hp<=0){
+          target.bot.alive=false;scene.remove(target.bot.root);target.bot.nextRespawn=Infinity;
+          addKillFeed(bot.team==='blue'?'СОЮЗНИК':'ПРОТИВНИК',bot.weaponName);
+        }
+      }
+    }
+  }
+  // A dead player spectates a surviving CT teammate until the round is decided.
+  if(spectatorMode){
+    if(!spectatorBot||!spectatorBot.alive)spectatorBot=bots.find(b=>b.alive&&b.team===playerTeam)||null;
+    if(spectatorBot){
+      const p=spectatorBot.root.position, a=spectatorBot.root.rotation.y;
+      camera.position.set(p.x-Math.sin(a)*3.2,2.25,p.z-Math.cos(a)*3.2);
+      camera.lookAt(p.x,1.35,p.z);
+    }
+  }
+  const alliesAlive=bots.some(b=>b.alive&&b.team===playerTeam);
+  const enemiesAlive=bots.some(b=>b.alive&&b.team===enemyTeam);
+  if(!enemiesAlive)endRound(true);
+  else if(!alliesAlive&&!playerAlive)endRound(false);
+}
+let previous=performance.now(),hudClock=0;
+function animate(now){
+  requestAnimationFrame(animate);
+  const dt=Math.min((now-previous)/1000,.04);previous=now;
+  if(pauseMenuOpen){renderer.render(scene,camera);return;}
+  updateOnlinePlayers(dt,now);
+  onlineStateClock+=dt;
+  if(onlineStateClock>=.08){
+    onlineStateClock=0;
+    if(matchActive&&!matchEnded&&playerAlive&&!aimLabActive){
+      window.fableOnlineSend?.({type:'state',x:camera.position.x,y:camera.position.y,z:camera.position.z,yaw:camera.rotation.y,pitch:camera.rotation.x,moving:move.forward||move.back||move.left||move.right,eyeHeight:move.crouch?1.12:1.7,crouching:move.crouch,grounded,weapon,health,armor,ammo,reserve,alive:playerAlive});
+    }
+  }
+  if(matchActive&&roundFreezeSeconds>0){
+    roundFreezeSeconds=Math.max(0,roundFreezeSeconds-dt);
+    buySeconds=Math.max(0,buySeconds-dt);
+    if(buyMenuOpen)$('#buyTimer').textContent=formatTime(buySeconds);
+    if(roundFreezeSeconds===0){notify('БОЙ НАЧАЛСЯ');}
+  }else if(matchActive&&buySeconds>0){buySeconds=Math.max(0,buySeconds-dt);if(buyMenuOpen)$('#buyTimer').textContent=formatTime(buySeconds);}
+  if(matchActive&&buySeconds<=0&&buyMenuOpen){closeBuyMenu();notify('ВРЕМЯ ПОКУПКИ ЗАКОНЧИЛОСЬ');}
+  if(aimLabActive&&matchActive&&!matchEnded)updateAimLabTargets(now);
+  if(!spawnEditorActive&&(controls.isLocked||touchControlsActive)&&matchActive&&!matchEnded&&roundFreezeSeconds<=0){
+    const forward=Number(move.forward)-Number(move.back),side=Number(move.right)-Number(move.left);
+    const movingInput=forward!==0||side!==0;
+    const targetMoveBlend=playerAlive&&movingInput?1:0;
+    playerMoveBlend+=(targetMoveBlend-playerMoveBlend)*Math.min(1,dt*(targetMoveBlend?10:7));
+    const speed=(move.crouch?3.1:(move.shift?7.8:5.2))*dt;
+    const len=Math.hypot(forward,side)||1;
+    if(playerAlive){
+      const oldX=camera.position.x,oldZ=camera.position.z;
+      const moving=movingInput;
+      setLoop('footsteps',moving,.32);
+      if(forward)controls.moveForward(forward/len*speed);
+      if(side)controls.moveRight(side/len*speed);
+      if(collides(camera.position.x,oldZ))camera.position.x=oldX;
+      if(collides(camera.position.x,camera.position.z))camera.position.z=oldZ;
+      velocityY-=16*dt;camera.position.y+=velocityY*dt;
+      const floorEye=((selectedMap==='custom'||selectedMap==='dust2')||selectedMap==='dust2'?customMapGroundY(camera.position.x,camera.position.z):0)+(move.crouch?1.12:1.7);
+      if(camera.position.y<floorEye){camera.position.y=floorEye;velocityY=0;grounded=true;}
+      if(grounded)camera.position.y+=(floorEye-camera.position.y)*Math.min(1,dt*16);
+      if(grounded&&moving)playerWalkPhase+=dt*(move.shift?13:move.crouch?6:9);
+      playerStrafeLean+=(side*.035-playerStrafeLean)*Math.min(1,dt*8);
+    }
+    if((mouseFireHeld||touchFireHeld)&&playerAlive)shoot();
+    if(!playerAlive||(!forward&&!side))setLoop('footsteps',false);
+    if(!aimLabActive)updateBots(dt,now);matchSeconds-=dt;
+    if(matchSeconds<=0){if(aimLabActive){matchSeconds=3600;}else if(isOnlineMatch){if(window.fableOnlineIsHost&&!onlineTimeoutSent){onlineTimeoutSent=true;window.fableOnlineSend?.({type:'round_timeout'});}}else endRound(bots.filter(b=>b.alive&&b.team===playerTeam).length+(playerAlive?1:0)>bots.filter(b=>b.alive&&b.team===enemyTeam).length);}
+    // Weapon sway is cosmetic; the camera is never rotated by the firing animation.
+    recoilKick=Math.max(0,recoilKick-dt*(weapon===1?1.15:1.7));
+    recoilSide*=Math.max(0,1-dt*9);recoilRoll*=Math.max(0,1-dt*10);
+    cameraRecoil=Math.max(0,cameraRecoil-dt*.055);shotBloom=Math.max(0,shotBloom-dt*.012);
+    const recoilDelta=cameraRecoil-appliedCameraRecoil;
+    camera.rotation.x=clamp(camera.rotation.x+recoilDelta,-1.35,1.35);appliedCameraRecoil=cameraRecoil;
+    const walkWave=Math.sin(playerWalkPhase),walkDouble=Math.sin(playerWalkPhase*2);
+    const moveBob=playerMoveBlend*(move.crouch ? .012 : .026);
+    const jumpOffset=grounded?0:clamp((camera.position.y-(move.crouch?1.12:1.7))*.035,-.035,.045);
+    gun.position.y=-.12+walkDouble*moveBob*.55+Math.sin(now*.004)*.002-recoilKick*.62-jumpOffset;
+    gun.position.z=recoilKick*.9+Math.abs(walkWave)*playerMoveBlend*.025;
+    gun.position.x=.1+walkWave*moveBob*.45+recoilSide;
+    gun.rotation.x=-recoilKick*1.35+walkDouble*playerMoveBlend*.018;
+    gun.rotation.y=walkWave*playerMoveBlend*.018;
+    gun.rotation.z=recoilRoll-playerStrafeLean*.42+walkWave*playerMoveBlend*.012;
+    arms.position.set(playerStrafeLean*.18,move.crouch?-.10:0,Math.abs(walkWave)*playerMoveBlend*.018);
+    arms.rotation.set(walkDouble*playerMoveBlend*.012,-playerStrafeLean*.18,playerStrafeLean*.65+walkWave*playerMoveBlend*.012);
+    if(inspectTimer>0){
+      inspectTimer=Math.max(0,inspectTimer-dt);
+      const p=1-inspectTimer/1.15;
+      const wave=Math.sin(Math.PI*p);
+      if(weapon===3){
+        knife.rotation.y=wave*.72;
+        knife.rotation.x=-wave*.38;
+        knife.position.y=wave*.12;
+      }else{
+        gun.rotation.y=wave*.62;
+        gun.rotation.x+=wave*.18;
+        gun.rotation.z+=wave*.12;
+        gun.position.x+=wave*.22;
+        gun.position.y+=wave*.10;
+        gun.position.z-=wave*.18;
+      }
+    }else{
+      knife.rotation.set(0,0,0);
+      knife.position.y=0;
+      gun.rotation.y=0;
+    }
+    hudClock+=dt;if(hudClock>.25){hudClock=0;$('#timer').textContent=formatTime(matchSeconds);}
+  }
+  renderer.render(scene,camera);
+}
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();if(renderer.domElement.parentElement===menuCharacterStage)sizeMenuCharacterView();else{renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio||1,touchControlsActive?1:1.25));}});
+hudUpdate();requestAnimationFrame(animate);
+
+
+function purchaseItem(item){
+  if(!buyMenuOpen||!matchActive||item.disabled||buySeconds<=0){
+    $('#buyMessage').textContent='Покупка сейчас недоступна';return;
+  }
+  if(money<item.price){
+    $('#buyMessage').textContent='Не хватает $'+(item.price-money)+' для покупки';return;
+  }
+  if(item.action==='armor'){armor=100;hasHelmet=false;}
+  else if(item.action==='helmet'){armor=100;hasHelmet=true;}
+  else if(item.action==='ak'){
+    ownedWeapons.add(1);persistOwnedWeapons();ammoPools[1]={ammo:30,reserve:90};setWeapon(1);
+  }
+  else if(item.action==='usp'){
+    ownedWeapons.add(2);persistOwnedWeapons();ammoPools[2]={ammo:12,reserve:36};setWeapon(2);
+  }
+  else if(item.action.startsWith('weapon_')){
+    const id=Number(item.action.slice(7)),def=weaponDefs[id];
+    if(!def){ $('#buyMessage').textContent='Оружие пока недоступно';return; }
+    ownedWeapons.add(id);persistOwnedWeapons();ammoPools[id]={ammo:def.mag,reserve:def.reserve};setWeapon(id);
+  }
+  else if(item.action==='ammo'){
+    const pool=ammoPools[weapon],def=weaponDefs[weapon];
+    if(!pool||!def||weapon===3){$('#buyMessage').textContent='Для этого предмета нет боезапаса';return;}
+    if(pool.reserve>=def.reserve){$('#buyMessage').textContent='Запас патронов уже полный';return;}
+    pool.reserve=def.reserve;reserve=pool.reserve;ammo=pool.ammo;
+  }
+  else if(item.action==='medkit'){if(health>=100){$('#buyMessage').textContent='Здоровье уже полное';return;}health=Math.min(100,health+50);}
+  else {$('#buyMessage').textContent='Этот предмет пока не добавлен в игру';return;}
+  money-=item.price;playSound('weapon_buy',.65);
+  $('#buyMessage').textContent='КУПЛЕНО: '+item.name;
+  hudUpdate();renderBuyMenu();
+}
+function openBuyMenu(){
+  if(!matchActive||matchEnded||buySeconds<=0||!playerAlive||buyMenuOpen)return;
+  buyMenuOpen=true;buyMenu.classList.add('open');buyMenu.setAttribute('aria-hidden','false');
+  renderBuyMenu();controls.unlock();menu.style.display='none';hud.style.display='block';
+}
+function closeBuyMenu(){
+  if(!buyMenuOpen)return;
+  buyMenuOpen=false;buyMenu.classList.remove('open');buyMenu.setAttribute('aria-hidden','true');
+  if(matchActive&&!matchEnded&&playerAlive)controls.lock();
+}
+document.querySelector('#buyClose').addEventListener('click',closeBuyMenu);
+document.querySelector('#buyShortcut').addEventListener('click',openBuyMenu);
+document.addEventListener('click',event=>{if(event.target.closest('button'))playSound('menu_click',.3);});
+document.querySelectorAll('.buy-tabs button').forEach(button=>button.addEventListener('click',()=>{
+  buyTab=button.dataset.tab;document.querySelectorAll('.buy-tabs button').forEach(b=>b.classList.toggle('active',b===button));selectedBuyItem=null;renderBuyMenu();
+}));
+document.querySelector('#buyPurchase').addEventListener('click',()=>{if(selectedBuyItem)purchaseItem(selectedBuyItem);});
++(base+ctBonus));}
+function applyBombReward(kind){const amount=kind==='plant'||kind==='defuse'?300:0;if(amount){addMoney(amount);hudUpdate();notify((kind==='plant'?'УСТАНОВКА БОМБЫ':'РАЗМИНИРОВАНИЕ')+' · +
+let velocityY=0, grounded=true, lastShot=0, playerInvulnerableUntil=0;
+let playerMoveBlend=0,playerWalkPhase=0,playerStrafeLean=0;
+let playerAlive=true, spectatorMode=false, spectatorBot=null;
+const move={forward:false,back:false,left:false,right:false,shift:false,crouch:false};
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+let toastTimer=0;
+function notify(s){toast.textContent=s;clearTimeout(toastTimer);toastTimer=setTimeout(()=>toast.textContent='',1800);}
+function addKillFeed(killerName,weaponName){const feed=$('#killFeed');if(!feed)return;const row=document.createElement('div');row.className='kill-row';const killer=document.createElement('b');killer.textContent=killerName;const icon=document.createElement('span');icon.className='kill-weapon';icon.textContent=weaponName==='USP-S'?'◆':'▰';const victim=document.createElement('span');victim.textContent='БОТ';row.append(killer,icon,victim);feed.prepend(row);while(feed.children.length>5)feed.lastElementChild.remove();setTimeout(()=>{row.classList.add('fade');setTimeout(()=>row.remove(),500);},5000);}
+function hudUpdate(){
+  $('#health').textContent=Math.round(health); $('#armor').textContent=Math.round(armor); $('#kills').textContent=aimLabActive?aimLabHits:kills; $('#deaths').textContent=aimLabActive?Math.max(0,aimLabShots-aimLabHits):deaths;
+  $('#ammo').textContent=aimLabActive?'∞':weapon===3?'∞':ammo+' / '+reserve;
+  $('#weaponName').textContent=weaponDefs[weapon].name;
+  $('#timer').textContent=formatTime(matchSeconds);
+  $('#score').textContent=aimLabActive?'AIM LAB':roundsBlue+' : '+roundsRed;$('#round').textContent=aimLabActive?'ТРЕНИРОВКА': 'РАУНД '+roundNumber+' / 24';
+}
+function formatTime(s){const n=Math.max(0,Math.ceil(s));return String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0');}
+const buyItems={
+ gear:[{name:'Бронежилет',price:650,icon:'▰',action:'armor'},{name:'Бронежилет + шлем',price:1000,icon:'⬟',action:'helmet'},{name:'Аптечка',price:500,icon:'+',action:'medkit'}],
+ pistols:[{name:'USP-S',price:200,icon:'◀',action:'usp'},{name:'Glock-18',price:200,icon:'◀',action:'weapon_4'},{name:'Desert Eagle',price:700,icon:'◀',action:'weapon_5'},{name:'Боезапас',price:150,icon:'▤',action:'ammo'}],
+ smg:[{name:'UMP-45',price:1200,icon:'▰',action:'weapon_6'},{name:'MP7',price:1500,icon:'▰',action:'weapon_9'},{name:'P90',price:2350,icon:'▰',action:'weapon_10'}],
+ rifles:[{name:'AK-47',price:2700,icon:'━',action:'ak'},{name:'M4A1-S',price:2900,icon:'━',action:'weapon_7'},{name:'AWP',price:4750,icon:'━',action:'weapon_8'}],
+ grenades:[{name:'Светошумовая граната',price:200,icon:'●',disabled:true},{name:'Дымовая граната',price:300,icon:'●',disabled:true},{name:'Осколочная граната',price:300,icon:'●',disabled:true}]
+};
+const buyMenu=document.querySelector('#buyMenu'),buyGrid=document.querySelector('#buyGrid');
+let buyTab='pistols';
+const shopShapes={
+  'AK-47':'<path d="M12 30h18l7-5h35l9 5h20v7H79l-9 5H42l-8-5H12z"/><path d="M45 42l8 0 4 17-8 0zM75 26l18-3 3 4-17 4z"/>',
+  'M4A1-S':'<path d="M10 31h22l8-5h35l8 5h18v7H79l-7 5H42l-8-5H10z"/><path d="M44 42h9l3 15h-9zM83 28h19v5H83z"/>',
+  'AWP':'<path d="M7 31h25l8-5h43l8 5h13v6H88l-8 5H42l-8-5H7z"/><path d="M45 42h8l4 14h-9zM48 22h28v5H48z"/>',
+  'UMP-45':'<path d="M15 30h18l7-5h28l8 5h18v8H77l-7 5H41l-8-5H15z"/><path d="M45 42h9l3 14h-9z"/>',
+  'MP7':'<path d="M17 29h20l6-5h27l8 5h15v8H77l-7 5H43l-7-5H17z"/><path d="M47 42h8l3 13h-9z"/>',
+  'P90':'<path d="M15 26h70l8 7-8 11H25l-10-7z"/><path d="M45 43h10l4 13H48z"/>',
+  'USP-S':'<path d="M27 29h34l8 4h13v7H69l-8 4H36l-9-5z"/><path d="M40 43h12l3 16H43zM80 31h18v6H80z"/>',
+  'Glock-18':'<path d="M28 29h38l8 5h12v7H71l-8 4H37l-9-5z"/><path d="M41 43h12l3 15H44z"/>',
+  'Desert Eagle':'<path d="M24 27h48l10 7h12v8H76l-8 4H34l-10-6z"/><path d="M42 44h13l4 15H45z"/>'
+};
+let selectedBuyItem=null;
+const buyDescriptions={
+  'USP-S':'Точный стартовый пистолет с глушителем. Подходит для аккуратной стрельбы.','Боезапас':'Пополняет запас патронов для выбранного оружия.','Аптечка':'Восстанавливает здоровье, но не выше 100.',
+  'AK-47':'Мощная автоматическая винтовка. Основное оружие стороны Т.',
+  'Бронежилет':'Защита корпуса от входящего урона.',
+  'Бронежилет + шлем':'Полный комплект защиты головы и корпуса.',
+  'Glock-18':'Стартовый пистолет стороны Т.',
+  'M4A1-S':'Винтовка стороны КТ с глушителем.',
+  'Desert Eagle':'Тяжёлый пистолет с высоким уроном.',
+  'AWP':'Снайперская винтовка для дальних дистанций.'
+};
+function updateBuyPreview(item){
+  selectedBuyItem=item;
+  const shape=shopShapes[item?.name]||'<circle cx="60" cy="36" r="13"/>';
+  $('#buyPreviewSvg').innerHTML='<svg viewBox="0 0 120 70" role="img" aria-label="Изображение '+(item?.name||'предмета')+'"><g fill="currentColor" stroke="#101719" stroke-width="1.5" stroke-linejoin="round">'+shape+'</g></svg>';
+  $('#buyPreviewName').textContent=item?.name||'ВЫБЕРИ ПРЕДМЕТ';
+  $('#buyPreviewCategory').textContent=buyTab==='gear'?'СНАРЯЖЕНИЕ':buyTab==='pistols'?'ПИСТОЛЕТ':buyTab==='rifles'?'ВИНТОВКА':buyTab==='smg'?'ПИСТОЛЕТ-ПУЛЕМЁТ':'ГРАНАТА';
+  $('#buyPreviewType').textContent=item?.disabled?'СКОРО В ИГРЕ':item?.action?'ДОСТУПНО ДЛЯ ПОКУПКИ':'ПРЕДМЕТ';
+  $('#buyPreviewDesc').textContent=buyDescriptions[item?.name]||'Предмет экипировки для матча.';
+  $('#buyPreviewPrice').textContent='$'+(item?.price??0);
+  const stats={
+    'AK-47':['34','30 / 90','ДАЛЬНЯЯ'],'USP-S':['42','12 / 36','СРЕДНЯЯ'],
+    'Glock-18':['25','20 / 120','СРЕДНЯЯ'],'Desert Eagle':['62','7 / 35','ДАЛЬНЯЯ'],
+    'UMP-45':['29','25 / 100','СРЕДНЯЯ'],'MP7':['27','30 / 120','СРЕДНЯЯ'],
+    'P90':['24','50 / 100','СРЕДНЯЯ'],'M4A1-S':['31','25 / 75','ДАЛЬНЯЯ'],
+    'AWP':['90','5 / 30','ДАЛЬНЯЯ'],'Боезапас':['—','ПОПОЛНЕНИЕ','—'],'Аптечка':['+50','—','—']
+  };
+  const stat=stats[item?.name]||['—','—','—'];
+  $('#buyStatDamage').textContent=stat[0];$('#buyStatAmmo').textContent=stat[1];$('#buyStatRange').textContent=stat[2];
+  const purchase=$('#buyPurchase');
+  const activeDef=weaponDefs[weapon];
+  const alreadyFull=(item?.action==='ammo'&&!!ammoPools[weapon]&&!!activeDef&&ammoPools[weapon].reserve>=activeDef.reserve)||(item?.action==='medkit'&&health>=100);
+  purchase.disabled=!item||!!item.disabled||!item.action||money<item.price||buySeconds<=0||alreadyFull;
+  purchase.innerHTML=purchase.disabled?'НЕДОСТУПНО <span>—</span>':'КУПИТЬ <span>↗</span>';
+  document.querySelectorAll('.buy-card').forEach(card=>card.classList.toggle('selected',Number(card.dataset.index)===((buyItems[buyTab]||[]).indexOf(item))));
+}
+function renderBuyMenu(){
+  $('#buyMoney').textContent='$'+money;
+  $('#buyTimer').textContent=formatTime(buySeconds);
+  $('#buyTeamLabel').textContent='СТОРОНА · '+(playerTeam==='blue'?'КТ':'Т');
+  buyGrid.innerHTML='';
+  const items=buyItems[buyTab]||[];
+  items.forEach((item,index)=>{
+    const card=document.createElement('button');
+    const unaffordable=money<item.price;
+    card.className='buy-card';
+    card.dataset.index=String(index);
+    card.disabled=false;
+    card.classList.toggle('coming-soon',!!item.disabled);
+    card.classList.toggle('unaffordable',!item.disabled&&unaffordable);
+    card.setAttribute('aria-label',item.name+' — $'+item.price);
+    const shape=shopShapes[item.name]||'<circle cx="60" cy="36" r="13"/>';
+    card.innerHTML='<span class="slot">'+String(index+1).padStart(2,'0')+'</span><span class="item-name"></span><span class="shop-preview"><svg viewBox="0 0 120 70" role="img" aria-label="Миниатюра"><g fill="currentColor" stroke="#111820" stroke-width="1.5" stroke-linejoin="round">'+shape+'</g></svg></span><span class="price"></span>';
+    card.querySelector('.item-name').textContent=item.name;
+    card.querySelector('.price').textContent='$'+item.price+(unaffordable?' · НЕ ХВАТАЕТ':'');
+    card.addEventListener('click',()=>updateBuyPreview(item));
+    buyGrid.appendChild(card);
+  });
+  const current=items.includes(selectedBuyItem)?selectedBuyItem:(items.find(item=>!item.disabled&&item.action)||items[0]);
+  updateBuyPreview(current||null);
+}
+function saveActiveWeaponAmmo(){
+  if(weapon===3)return;
+  if(!ammoPools[weapon])ammoPools[weapon]={ammo:ammo,reserve:reserve};
+  ammoPools[weapon].ammo=ammo;
+  ammoPools[weapon].reserve=reserve;
+}
+function syncWeaponModels(){
+  akModel.visible=weapon===1;
+  uspModel.visible=weapon===2;
+  for(const [id,model] of Object.entries(extraWeaponModels))model.visible=weapon===Number(id);
+  gun.visible=playerAlive&&weapon!==3;
+  arms.visible=playerAlive;
+  knife.visible=playerAlive&&weapon===3;
+}
+function setWeapon(n){
+  n=Number(n);
+  if(!weaponDefs[n])return;
+  // Switching slots never removes a purchased weapon or grants ownership.
+  if(!aimLabActive&&n!==3&&!ownedWeapons.has(n)){
+    notify('СНАЧАЛА КУПИ ОРУЖИЕ В МАГАЗИНЕ · B');
+    return;
+  }
+  if(weapon!==n&&matchActive)playSound(n===2?'draw_usp':'weapon_switch',.45);
+  saveActiveWeaponAmmo();
+  weapon=n;reloading=false;reloadToken++;if(n!==8)setAwpScope(false);
+  if(n!==3){
+    const def=weaponDefs[n];
+    if(!ammoPools[n])ammoPools[n]={ammo:def.mag,reserve:def.reserve};
+    ammo=ammoPools[n].ammo;
+    reserve=ammoPools[n].reserve;
+  }else{
+    ammo=0;reserve=0;
+  }
+  syncWeaponModels();
+  if(!aimLabActive)window.fableOnlineSend?.({type:'action',action:'weapon',weapon:n});
+  hudUpdate();
+}
+function reload(){
+  const def=weaponDefs[weapon];
+  if(weapon===3||reloading||ammo>=def.mag||reserve<=0||!matchActive)return;
+  reloading=true;const token=++reloadToken;window.fableOnlineSend?.({type:'action',action:'reload',weapon});notify('ПЕРЕЗАРЯДКА');
+  const reloadSounds={1:'reload_ak',4:'reload_glock',5:'reload_deagle',6:'reload_ump45',7:'reload_m4a1s',10:'reload_p90'};
+  const reloadSound=reloadSounds[weapon];
+  if(reloadSound)playSound(reloadSound,.75);
+  setTimeout(()=>{
+    if(token!==reloadToken)return;
+    const count=Math.min(def.mag-ammo,reserve);ammo+=count;reserve-=count;saveActiveWeaponAmmo();reloading=false;hudUpdate();
+  },def.reload);
+}
+function collides(x,z,r=.38){
+  const mapScale=selectedMap==='sandstone'?.78:1;
+  const boundX=selectedMap==='urban'?47.2:38.2*mapScale,boundZ=selectedMap==='urban'?47.2:37.2*mapScale;
+  const minX=-boundX,maxX=boundX,minZ=-boundZ,maxZ=boundZ;
+  if(x<minX+r||x>maxX-r||z<minZ+r||z>maxZ-r)return true;
+  return solids.some(s=>x+r>s.minX&&x-r<s.maxX&&z+r>s.minZ&&z-r<s.maxZ);
+}
+function findBotPath(sx,sz,tx,tz){
+  const cell=1.6,min=-48,count=60,total=count*count;
+  const index=(x,z)=>z*count+x;
+  const coord=(v)=>min+(v+.5)*cell;
+  const sxg=Math.max(0,Math.min(count-1,Math.floor((sx-min)/cell)));
+  const szg=Math.max(0,Math.min(count-1,Math.floor((sz-min)/cell)));
+  const start=index(sxg,szg),parent=new Int32Array(total);parent.fill(-2);
+  const queue=new Int32Array(total);let head=0,tail=0,goal=-1;
+  queue[tail++]=start;parent[start]=-1;
+  const dirs=[[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[1,-1],[-1,1],[1,1]];
+  while(head<tail){
+    const cur=queue[head++],cx=cur%count,cz=Math.floor(cur/count),wx=coord(cx),wz=coord(cz);
+    if(Math.hypot(wx-tx,wz-tz)<=2.35){goal=cur;break;}
+    for(const [ox,oz] of dirs){
+      const nx=cx+ox,nz=cz+oz;if(nx<0||nz<0||nx>=count||nz>=count)continue;
+      const ni=index(nx,nz);if(parent[ni]!==-2)continue;
+      const px=coord(nx),pz=coord(nz);
+      if(collides(px,pz,.43))continue;
+      if(ox&&oz&&(collides(coord(cx+ox),wz,.43)||collides(wx,coord(cz+oz),.43)))continue;
+      parent[ni]=cur;queue[tail++]=ni;
+    }
+  }
+  if(goal<0)return [];
+  const route=[];for(let at=goal;at!==start&&at>=0;at=parent[at])route.push({x:coord(at%count),z:coord(Math.floor(at/count))});
+  route.reverse();return route;
+}
+function respawnPlayer(){
+  const occupied=bots.filter(b=>b.alive&&b.team===playerTeam).map(b=>({x:b.root.position.x,z:b.root.position.z}));
+  const p=chooseSpawn(playerTeam,null,occupied);camera.position.set(p[0],playerSpawnY(p[0],p[1]),p[1]);velocityY=0;grounded=true;health=100;armor=0;
+  playerInvulnerableUntil=performance.now()+2200;hudUpdate();notify('ВОЗРОЖДЕНИЕ');
+}
+function damagePlayer(amount,killerId=null){
+  if(!playerAlive||performance.now()<playerInvulnerableUntil||!matchActive)return;
+  playSound('player_hit',.65);
+  const absorbed=Math.min(armor,amount*.65);
+  armor=Math.round(Math.max(0,armor-absorbed));
+  health=Math.round(Math.max(0,health-(amount-absorbed)));hudUpdate();
+  if(health===0){
+    deaths++;playerAlive=false;spectatorMode=true;
+    playSound('player_death',.55);
+    gun.visible=false;arms.visible=false;knife.visible=false;
+    spectatorBot=bots.find(b=>b.alive&&b.team===playerTeam)||null;
+    notify('ВЫ УБИТЫ — РЕЖИМ НАБЛЮДАТЕЛЯ');
+    window.fableOnlineSend?.({type:'death',killerId});
+    hudUpdate();
+  }
+}
+function killBot(bot){
+  if(!bot.alive)return;bot.alive=false;scene.remove(bot.root);kills++;money+=300;hudUpdate();
+  notify('УБИЙСТВО · +$300');
+  addKillFeed('ВЫ',weaponDefs[weapon]?.name||'AK-47');
+  notify('ПРОТИВНИК УСТРАНЁН');
+  bot.nextRespawn=Infinity;
+}
+function clearShot(from,to){
+  // Проверяем отрезок выстрела по реальным мировым границам всех твёрдых
+  // объектов карты. Box3 учитывает масштаб mapRoot и не зависит от Raycaster.
+  const delta=new THREE.Vector3().subVectors(to,from);
+  const distance=delta.length();
+  if(distance<0.05)return true;
+  const ray=new THREE.Ray(from,delta.multiplyScalar(1/distance));
+  const box=new THREE.Box3();
+  const hitPoint=new THREE.Vector3();
+  for(const solid of solids){
+    const mesh=solid.mesh;
+    mesh.updateWorldMatrix(true,false);
+    box.setFromObject(mesh);
+    if(!box.isEmpty()&&ray.intersectBox(box,hitPoint)){
+      const hitDistance=from.distanceTo(hitPoint);
+      // Не считаем касание самой цели/последних сантиметров препятствием.
+      if(hitDistance>0.08&&hitDistance<distance-0.18)return false;
+    }
+  }
+  return true;
+}
+function shoot(){
+  if((!controls.isLocked&&!touchControlsActive)||!matchActive||matchEnded||!playerAlive||roundFreezeSeconds>0)return;
+  if(aimLabActive){aimLabShoot();return;}
+  const now=performance.now(),def=weaponDefs[weapon];
+  if(now-lastShot<def.delay||reloading)return;
+  lastShot=now;
+  window.fableOnlineSend?.({type:'action',action:'fire'});
+  if(weapon!==3){
+    const rifle=[1,6,7,9,10].includes(weapon),sniper=weapon===8,heavy=weapon===5;
+    recoilKick=Math.min(recoilKick+(sniper?.11:rifle?.075:heavy?.085:.035),.30);
+    recoilSide+=(Math.random()-.5)*(rifle?.035:heavy?.028:.014);
+    recoilRoll+=(Math.random()-.5)*.018;
+    cameraRecoil=Math.min(cameraRecoil+(sniper?.028:rifle?.014:heavy?.018:.006),.16);
+    shotBloom=Math.min(shotBloom+(sniper?.0004:rifle?.0032:heavy?.004:.0012),.025);
+  }
+  if(weapon===3){
+    playSound('knife_swing',.65);
+    const candidates=bots.filter(b=>b.alive&&b.team===enemyTeam);
+    const target=candidates.map(b=>({b,d:camera.position.distanceTo(b.root.position)})).filter(o=>o.d<2.7).sort((a,b)=>a.d-b.d)[0];
+    if(target){target.b.hp=Math.max(0,target.b.hp-GAME_DAMAGE);if(target.b.hp<=0)killBot(target.b);else notify('ПОПАДАНИЕ');}else notify('СЛИШКОМ ДАЛЕКО');
+    knife.rotation.x=-.8;setTimeout(()=>knife.rotation.x=0,130);return;
+  }
+  if(ammo<=0){notify('НЕТ ПАТРОНОВ — НАЖМИ R');return;}
+  const shotSounds={1:'gunshot_ak',2:'gunshot_usp',4:'gunshot_glock',5:'gunshot_deagle',6:'gunshot_ump45',7:'gunshot_m4a1s',10:'gunshot_p90'};
+  const shotSound=shotSounds[weapon];
+  if(shotSound)playSound(shotSound,.72);
+  ammo--;saveActiveWeaponAmmo();hudUpdate();
+  const airbornePenalty=grounded?0:0.03;
+  const spread=def.spread+shotBloom+airbornePenalty;
+  // Randomized shot dispersion grows during sustained fire and settles after a pause.
+  raycaster.setFromCamera(new THREE.Vector2((Math.random()-.5)*spread,(Math.random()-.5)*spread),camera);
+  raycaster.far=140;
+  const parts=[];for(const b of bots)if(b.alive)b.root.traverse(o=>{if(o.isMesh)parts.push(o);});
+  const remoteParts=[];for(const remote of remotePlayers.values())remote.root.traverse(o=>{if(o.isMesh)remoteParts.push(o);});
+  const hits=raycaster.intersectObjects([...parts,...remoteParts,...solids.map(s=>s.mesh)],false);
+  const tracerStart=raycaster.ray.origin.clone();
+  const tracerEnd=hits.length?hits[0].point.clone():tracerStart.clone().add(raycaster.ray.direction.clone().multiplyScalar(140));
+  spawnTracer(tracerStart,tracerEnd,0xffd36a);
+  if(hits.length){
+    const hit=hits[0];
+    const remoteTarget=hit.object.userData.playerId;
+    if(remoteTarget&&remoteTarget!==window.fableOnlinePlayerId){
+      const zone=hit.object===remotePlayers.get(remoteTarget)?.root.children[1]?'head':'body';
+      const damage=weapon===8?100:Math.max(1,Math.round(GAME_DAMAGE*(zone==='head'?2:1)));
+      window.fableOnlineSend?.({type:'action',action:'hit',targetId:remoteTarget,damage,weapon,zone});
+      notify('ПОПАДАНИЕ ПО ИГРОКУ');
+    }
+    const bot=bots.find(b=>b.alive&&b.root.getObjectById(hit.object.id));
+    if(bot){
+      if(bot.team===playerTeam){}
+      else {
+        const zone=hit.object.userData.hitZone||'body';
+        if(zone==='head')playSound('headshot',.32);
+        const zoneMultiplier=zone==='head'?3:zone==='legs'?.75:1;
+        // Все виды оружия используют одинаковый базовый урон; зона попадания даёт общий множитель.
+        const dealt=weapon===8?100:Math.max(1,Math.round(GAME_DAMAGE*zoneMultiplier));
+        bot.hp=Math.max(0,bot.hp-dealt);
+        if(bot.hp<=0)killBot(bot);
+      }
+    }
+  }
+  // Recoil moves the weapon model only; camera orientation remains controlled by mouse input.
+}
+async function startMatch(){
+  if((selectedMap==='custom'||selectedMap==='dust2')){
+    try{notify(selectedMap==='dust2'?'ЗАГРУЗКА CS DUST 2…':'ЗАГРУЗКА ПОЛЬЗОВАТЕЛЬСКОЙ КАРТЫ…');await loadCustomMap();}
+    catch(error){console.error(error);notify('ОШИБКА КАРТЫ: '+error.message);throw error;}
+  }
+  setLoop('menu_music',false);
+  aimLabActive=selectedMap==='aimlab';aimLabShots=0;aimLabHits=0;aimLabLastShot=0;aimLabWeaponIndex=0;
+  kills=0;deaths=0;health=100;armor=0;money=800;buySeconds=aimLabActive?0:15;roundFreezeSeconds=aimLabActive?0:6;hasHelmet=false;resetRoundAmmo(true);setWeapon(aimLabActive?1:2);playerAlive=true;spectatorMode=false;spectatorBot=null;gun.visible=!aimLabActive&&weapon!==3;arms.visible=!aimLabActive;knife.visible=!aimLabActive&&weapon===3;matchSeconds=aimLabActive?3600:100;matchEnded=false;matchActive=true;roundNumber=1;roundsBlue=0;roundsRed=0;
+  camera.rotation.order='YXZ';camera.rotation.set(0,0,0,'YXZ');recoilKick=0;recoilSide=0;recoilRoll=0;cameraRecoil=0;appliedCameraRecoil=0;shotBloom=0;
+  const p=assignRoundSpawns();camera.position.set(p[0],1.7,p[1]);hudUpdate();playSound('round_start',.8);
+  if(aimLabActive){createAimLabPanel();for(const t of aimLabTargets)resetAimLabTarget(t);notify('AIM LAB · ПОПАДАЙ ПО СВЕТЯЩИМСЯ СФЕРАМ');}else{clearAimLabPanel();notify('ЗАКУПКА · СТАРТ ЧЕРЕЗ 6 СЕКУНД');}
+  menu.style.display='none';hud.style.display='block';enterGameplay();
+}
+window.rebornStartMatch=startMatch;
+function onlineApplyRoundEnd(data){
+  if(!isOnlineMatch||!matchActive)return;
+  matchActive=false;onlineTimeoutSent=false;roundsBlue=Number(data.score?.CT)||0;roundsRed=Number(data.score?.T)||0;
+  hudUpdate();playSound('round_lose',.65);notify(data.winner?(data.winner===(playerTeam==='blue'?'CT':'T')?'РАУНД ЗА ВАМИ':'РАУНД ЗА ПРОТИВНИКОМ'):'НИЧЬЯ В РАУНДЕ');
+  if(roundsBlue>=13||roundsRed>=13){endMatch(playerTeam==='blue'?roundsBlue>roundsRed:roundsRed>roundsBlue);return;}
+  if(window.fableOnlineIsHost)setTimeout(()=>window.fableOnlineSend?.({type:'next_round'}),2300);
+}
+function onlineApplyRoundStart(data){
+  if(!isOnlineMatch)return;
+  roundNumber=Number(data.round)||roundNumber+1;roundsBlue=Number(data.score?.CT)||0;roundsRed=Number(data.score?.T)||0;
+  health=100;armor=0;buySeconds=15;roundFreezeSeconds=6;matchSeconds=100;playerAlive=true;spectatorMode=false;spectatorBot=null;onlineTimeoutSent=false;
+  resetRoundAmmo();setWeapon(weapon);gun.visible=weapon!==3;arms.visible=true;knife.visible=weapon===3;
+  const p=assignRoundSpawns();camera.position.set(p[0],1.7,p[1]);playerInvulnerableUntil=performance.now()+1800;matchActive=true;matchEnded=false;hudUpdate();enterGameplay();notify('РАУНД '+roundNumber+' · ЗАКУПКА');
+}
+window.rebornOnlineRoundEnd=onlineApplyRoundEnd;window.rebornOnlineRoundStart=onlineApplyRoundStart;
+function endRound(won){
+  if(isOnlineMatch||!matchActive||matchEnded)return;matchActive=false;
+  if(won){if(playerTeam==='blue')roundsBlue++;else roundsRed++;}else{if(playerTeam==='blue')roundsRed++;else roundsBlue++;}
+  const roundReward=won?2300:1400;money+=roundReward;
+  hudUpdate();playSound(won?'round_win':'round_lose',.8);notify((won?'РАУНД ЗА ВАМИ':'РАУНД ЗА ПРОТИВНИКОМ')+' · +$'+roundReward);
+  if(roundsBlue>=13||roundsRed>=13){endMatch(playerTeam==='blue'?roundsBlue>roundsRed:roundsRed>roundsBlue);return;}
+  roundNumber++;setTimeout(()=>{if(matchEnded)return;health=100;armor=0;buySeconds=15;roundFreezeSeconds=6;resetRoundAmmo();setWeapon(weapon);playerAlive=true;spectatorMode=false;spectatorBot=null;gun.visible=weapon!==3;arms.visible=true;knife.visible=weapon===3;kills=0;matchSeconds=100;const p=assignRoundSpawns();camera.position.set(p[0],1.7,p[1]);playerInvulnerableUntil=performance.now()+1800;matchActive=true;hudUpdate();enterGameplay();notify('ЗАКУПКА · СТАРТ ЧЕРЕЗ 6 СЕКУНД');},2200);
+}
+function endMatch(won){
+  if(matchEnded)return;matchEnded=true;matchActive=false;clearAimLabPanel();playSound(won?'round_win':'round_lose',.9);notify(won?'ПОБЕДА В МАТЧЕ':'ПОРАЖЕНИЕ');
+  setTimeout(()=>{controls.unlock();setLoop('menu_music',true,.35);menu.style.display='grid';$('#menuTitle').textContent=won?'ПОБЕДА':'МАТЧ ОКОНЧЕН';$('#menuText').textContent='Результат: '+kills+' фрагов · '+deaths+' смертей. Нажми, чтобы сыграть ещё раз.';},1200);
+}
+function openExitConfirm(){
+  if(!matchActive||matchEnded||exitConfirmOpen)return;
+  exitConfirmOpen=true;pauseMenuOpen=true;mouseFireHeld=false;touchFireHeld=false;
+  move.forward=move.back=move.left=move.right=move.shift=move.crouch=false;
+  const dialog=$('#exitConfirm');dialog.classList.add('visible');dialog.setAttribute('aria-hidden','false');
+  if(controls.isLocked)controls.unlock();
+}
+function closeExitConfirm(){
+  if(!exitConfirmOpen)return;
+  exitConfirmOpen=false;pauseMenuOpen=false;
+  const dialog=$('#exitConfirm');dialog.classList.remove('visible');dialog.setAttribute('aria-hidden','true');
+  if(matchActive&&!matchEnded&&playerAlive)enterGameplay();
+}
+function confirmExitMatch(){
+  exitConfirmOpen=false;pauseMenuOpen=false;matchActive=false;matchEnded=true;clearAimLabPanel();buyMenuOpen=false;
+  $('#exitConfirm').classList.remove('visible');$('#exitConfirm').setAttribute('aria-hidden','true');
+  $('#buyMenu').classList.remove('open');$('#buyMenu').setAttribute('aria-hidden','true');
+  controls.unlock();setLoop('menu_music',true,.35);hud.style.display='none';menu.style.display='grid';
+  $('#menuTitle').innerHTML='МАТЧ <em>ЗАВЕРШЁН</em>';
+  $('#menuText').textContent='Ты покинул матч. Нажми «Играть», чтобы начать новый.';
+  
+}
+$('#exitContinue').addEventListener('click',closeExitConfirm);
+$('#exitLeave').addEventListener('click',confirmExitMatch);
+$('#pauseSettings').addEventListener('click',()=>{
+  const modal=$('#settingsModal');
+  modal.classList.add('visible');modal.setAttribute('aria-hidden','false');
+});
+
+controls.addEventListener('lock',()=>{setLoop('menu_music',false);menu.style.display='none';hud.style.display='block';});
+controls.addEventListener('unlock',()=>{setLoop('footsteps',false);if(buyMenuOpen||exitConfirmOpen)return;if(!matchEnded&&!matchActive){leaveGameplayTouchUI();setLoop('menu_music',true,.35);menu.style.display='grid';hud.style.display='none';}});
+addEventListener('keydown',e=>{
+  if(e.code==='F6'){if(!e.repeat)toggleSpawnEditor();return;}
+  if(spawnEditorActive)return;
+  if(e.code==='KeyW')move.forward=true;if(e.code==='KeyS')move.back=true;
+  if(e.code==='KeyA')move.left=true;if(e.code==='KeyD')move.right=true;
+  if(e.code==='ShiftLeft'||e.code==='ShiftRight')move.shift=true;
+  if(e.code==='KeyC')move.crouch=true;
+  if(e.code==='Space'&&grounded&&controls.isLocked&&roundFreezeSeconds<=0){playSound('jump',.55);velocityY=6.2;grounded=false;}
+  if(e.code==='KeyB'){if(buyMenuOpen)closeBuyMenu();else openBuyMenu();return;}
+  if(e.code==='Escape'&&buyMenuOpen){e.preventDefault();closeBuyMenu();return;}
+  if(e.code==='Escape'&&matchActive&&!matchEnded){e.preventDefault();e.stopImmediatePropagation();openExitConfirm();return;}
+  if(e.code==='KeyR')reload();
+  if(e.code==='KeyF'&&controls.isLocked&&matchActive&&playerAlive&&!buyMenuOpen&&inspectTimer<=0)inspectTimer=1.15;
+  if(e.code==='Digit1')setWeapon(1);
+  if(e.code==='Digit2')setWeapon(2);if(e.code==='Digit3')setWeapon(3);
+  if(e.code==='Digit4')setWeapon(4);if(e.code==='Digit5')setWeapon(5);
+  if(e.code==='Digit6')setWeapon(6);if(e.code==='Digit7')setWeapon(7);if(e.code==='Digit8')setWeapon(8);
+  if(e.code==='Digit9')setWeapon(9);if(e.code==='Digit0')setWeapon(10);
+});
+addEventListener('keyup',e=>{
+  if(e.code==='KeyW')move.forward=false;if(e.code==='KeyS')move.back=false;
+  if(e.code==='KeyA')move.left=false;if(e.code==='KeyD')move.right=false;
+  if(e.code==='ShiftLeft'||e.code==='ShiftRight')move.shift=false;
+  if(e.code==='KeyC')move.crouch=false;
+});
+addEventListener('mousedown',e=>{
+  if(e.button===2){if(weapon===8)setAwpScope(true);return;}
+  if(e.button!==0)return;
+  mouseFireHeld=true;
+  shoot();
+});
+addEventListener('mouseup',e=>{if(e.button===0)mouseFireHeld=false;if(e.button===2)setAwpScope(false);});
+addEventListener('blur',()=>{mouseFireHeld=false;});
+document.addEventListener('pointerlockchange',()=>{if(!controls.isLocked)mouseFireHeld=false;});
+function updateBots(dt,now){
+  if(roundFreezeSeconds>0)return;
+  const living=bots.filter(b=>b.alive);
+  // Solid body separation: resolve overlap several times before AI movement.
+  const bodyGap=1.02;
+  for(let pass=0;pass<3;pass++){
+    for(let i=0;i<living.length;i++)for(let j=i+1;j<living.length;j++){
+      const a=living[i].root.position,b=living[j].root.position;
+      let dx=b.x-a.x,dz=b.z-a.z,d=Math.hypot(dx,dz);
+      if(d>=bodyGap)continue;
+      if(d<.001){dx=(i%2?1:-1);dz=(j%2?1:-1);d=Math.hypot(dx,dz);}
+      const overlap=bodyGap-d,ux=dx/d,uz=dz/d;
+      const ax=a.x-ux*overlap*.5,az=a.z-uz*overlap*.5;
+      const bx=b.x+ux*overlap*.5,bz=b.z+uz*overlap*.5;
+      const canA=!collides(ax,az,.42),canB=!collides(bx,bz,.42);
+      if(canA&&canB){a.x=ax;a.z=az;b.x=bx;b.z=bz;}
+      else if(canA){a.x-=ux*overlap;a.z-=uz*overlap;}
+      else if(canB){b.x+=ux*overlap;b.z+=uz*overlap;}
+    }
+  }
+  for(const bot of bots){
+    if(!bot.alive)continue;
+    const pos=bot.root.position;
+    let target=null,dist=Infinity;
+    if(bot.team!==playerTeam){
+      if(playerAlive){
+        target={position:camera.position,isPlayer:true};
+        dist=Math.hypot(camera.position.x-pos.x,camera.position.z-pos.z);
+      }
+      for(const ally of living){
+        if(!ally.alive||ally.team!==playerTeam)continue;
+        const d=Math.hypot(ally.root.position.x-pos.x,ally.root.position.z-pos.z);
+        if(d<dist){dist=d;target={position:ally.root.position,bot:ally};}
+      }
+    }else{
+      // CT teammates hunt only red-team bots; never treat the player as an enemy or follow target.
+      for(const enemy of living){
+        if(enemy===bot||!enemy.alive||enemy.team===bot.team)continue;
+        const d=Math.hypot(enemy.root.position.x-pos.x,enemy.root.position.z-pos.z);
+        if(d<dist){dist=d;target={position:enemy.root.position,bot:enemy};}
+      }
+    }
+    // Цель каждый кадр выбирается по ближайшему противнику; фиксированных маршрутных точек нет.
+    bot.phase+=dt*7;
+    const combatRange=40;
+    const movingBot=dist>combatRange;
+    if(bot.mixer){bot.mixer.update(dt);setTeamCharacterAnimation(bot,movingBot?'run':'idle');}
+    const stride=movingBot?Math.sin(bot.phase)*.52:0;
+    bot.legs[0].rotation.x=stride;bot.legs[1].rotation.x=-stride;
+    bot.feet[0].rotation.x=-stride*.42;bot.feet[1].rotation.x=stride*.42;
+    bot.arms[0].rotation.x=-stride*.48;bot.arms[1].rotation.x=stride*.48;
+    bot.torso.position.y=1.28+(movingBot?Math.abs(Math.sin(bot.phase*2))*.035:0);
+    bot.chest.position.y=1.42+(movingBot?Math.abs(Math.sin(bot.phase*2))*.035:0);
+    bot.head.position.y=1.88+(movingBot?Math.abs(Math.sin(bot.phase*2))*.035:0);
+    if(!target)continue;
+    const dx=target.position.x-pos.x,dz=target.position.z-pos.z,d=Math.hypot(dx,dz);
+    // Rebuild a compact grid route when needed; target motion alone does not force a full search every frame.
+    if(now>bot.pathAt||!bot.path.length||!bot.pathTarget||Math.hypot(target.position.x-bot.pathTarget.x,target.position.z-bot.pathTarget.z)>2.2){
+      bot.path=findBotPath(pos.x,pos.z,target.position.x,target.position.z);
+      bot.pathTarget={x:target.position.x,z:target.position.z};bot.pathCursor=0;bot.pathAt=now+620+(bot.index%4)*75;
+    }
+    while(bot.pathCursor<bot.path.length&&Math.hypot(bot.path[bot.pathCursor].x-pos.x,bot.path[bot.pathCursor].z-pos.z)<1.05)bot.pathCursor++;
+    const waypoint=bot.path[bot.pathCursor]||target.position;
+    const moveDx=waypoint.x-pos.x,moveDz=waypoint.z-pos.z;
+    bot.root.rotation.y=Math.atan2(dx,dz);
+    const muzzle=pos.clone().add(new THREE.Vector3(Math.sin(bot.root.rotation.y)*.48,1.55,Math.cos(bot.root.rotation.y)*.48));
+    const aim=target.position.clone?target.position.clone():new THREE.Vector3(target.position.x,1.25,target.position.z);
+    aim.y=target.isPlayer?camera.position.y:1.25;
+    const hasSight=clearShot(muzzle,aim);
+    if(d>combatRange||!hasSight){
+      const waypointDistance=Math.hypot(moveDx,moveDz);
+      const step=Math.min(4.6*dt,Math.max(.12,waypointDistance-.48));
+      const baseAngle=Math.atan2(moveDx,moveDz);
+      if(now>(bot.nextThink||0)){
+        bot.nextThink=now+850+Math.random()*900;
+        bot.pathBias=Math.random()<.5?-1:1;
+      }
+      // Бот сам выбирает направление обхода: проверяет несколько углов,
+      // избегает стен и союзников, но продолжает двигаться к выбранному врагу.
+      const bias=bot.pathBias||1;
+      const offsets=[0,bias*.42,-bias*.42,bias*.88,-bias*.88,bias*1.35,-bias*1.35,bias*2.05,-bias*2.05,bias*2.7,-bias*2.7,Math.PI];
+      let best=null,bestScore=Infinity;
+      for(const offset of offsets){
+        const angle=baseAngle+offset;
+        const vx=Math.sin(angle),vz=Math.cos(angle);
+        const nx=pos.x+vx*step,nz=pos.z+vz*step;
+        if(collides(nx,nz,.38))continue;
+        let crowdPenalty=0,blocked=false;
+        for(const other of living){
+          if(other===bot||!other.alive)continue;
+          const od=Math.hypot(nx-other.root.position.x,nz-other.root.position.z);
+          const current=Math.hypot(pos.x-other.root.position.x,pos.z-other.root.position.z);
+          if(od<1.02&&(current>=1.02||od<current-.005)){blocked=true;break;}
+          if(od<1.35)crowdPenalty+=(1.35-od)*1.8;
+        }
+        if(blocked)continue;
+        const remaining=Math.hypot(waypoint.x-nx,waypoint.z-nz);
+        const score=remaining+Math.abs(offset)*.38+crowdPenalty+Math.random()*.035;
+        if(score<bestScore){bestScore=score;best=[nx,nz];}
+      }
+      if(best){pos.x=best[0];pos.z=best[1];}
+      else{
+        bot.path=[];bot.pathAt=0;bot.pathBias=-(bot.pathBias||1);
+        const angle=baseAngle+(bot.pathBias||1)*Math.PI/2;
+        const nx=pos.x+Math.sin(angle)*step,nz=pos.z+Math.cos(angle)*step;
+        const teammateClear=living.every(other=>other===bot||!other.alive||Math.hypot(nx-other.root.position.x,nz-other.root.position.z)>=1.02);
+        if(!collides(nx,nz,.42)&&teammateClear)pos.set(nx,0,nz);
+      }
+      const moved=Math.hypot(pos.x-bot.lastX,pos.z-bot.lastZ);
+      if(moved<.025)bot.stuckTime=(bot.stuckTime||0)+dt;else bot.stuckTime=0;
+      bot.lastX=pos.x;bot.lastZ=pos.z;
+      if(bot.stuckTime>.72){bot.path=[];bot.pathAt=0;bot.pathCursor=0;bot.pathBias=-(bot.pathBias||1);bot.stuckTime=0;bot.nextThink=0;}
+    }else if(hasSight&&now>bot.nextShot){
+      bot.nextShot=now+(bot.team==='blue'?520:560)+Math.random()*260;
+      const hitChance=Math.max(.24,Math.min(.72,.76-d*.012));
+      const hit=Math.random()<hitChance;
+      const missSpread=hit?0:Math.max(.7,d*.075);
+      const tracerEnd=aim.clone();
+      if(!hit){
+        tracerEnd.x+=(Math.random()-.5)*missSpread*2;
+        tracerEnd.y+=(Math.random()-.5)*missSpread*.65;
+        tracerEnd.z+=(Math.random()-.5)*missSpread*2;
+      }
+      spawnTracer(muzzle,tracerEnd,bot.team==='blue'?0x62c8ff:0xff694f);
+      playSound('gunshot_ak',.22);
+      if(hit&&target.isPlayer&&bot.team===enemyTeam)damagePlayer(GAME_DAMAGE);
+      else if(hit&&target.bot&&target.bot.alive){
+        target.bot.hp=Math.max(0,target.bot.hp-GAME_DAMAGE);
+        if(target.bot.hp<=0){
+          target.bot.alive=false;scene.remove(target.bot.root);target.bot.nextRespawn=Infinity;
+          addKillFeed(bot.team==='blue'?'СОЮЗНИК':'ПРОТИВНИК',bot.weaponName);
+        }
+      }
+    }
+  }
+  // A dead player spectates a surviving CT teammate until the round is decided.
+  if(spectatorMode){
+    if(!spectatorBot||!spectatorBot.alive)spectatorBot=bots.find(b=>b.alive&&b.team===playerTeam)||null;
+    if(spectatorBot){
+      const p=spectatorBot.root.position, a=spectatorBot.root.rotation.y;
+      camera.position.set(p.x-Math.sin(a)*3.2,2.25,p.z-Math.cos(a)*3.2);
+      camera.lookAt(p.x,1.35,p.z);
+    }
+  }
+  const alliesAlive=bots.some(b=>b.alive&&b.team===playerTeam);
+  const enemiesAlive=bots.some(b=>b.alive&&b.team===enemyTeam);
+  if(!enemiesAlive)endRound(true);
+  else if(!alliesAlive&&!playerAlive)endRound(false);
+}
+let previous=performance.now(),hudClock=0;
+function animate(now){
+  requestAnimationFrame(animate);
+  const dt=Math.min((now-previous)/1000,.04);previous=now;
+  if(pauseMenuOpen){renderer.render(scene,camera);return;}
+  updateOnlinePlayers(dt,now);
+  onlineStateClock+=dt;
+  if(onlineStateClock>=.08){
+    onlineStateClock=0;
+    if(matchActive&&!matchEnded&&playerAlive&&!aimLabActive){
+      window.fableOnlineSend?.({type:'state',x:camera.position.x,y:camera.position.y,z:camera.position.z,yaw:camera.rotation.y,pitch:camera.rotation.x,moving:move.forward||move.back||move.left||move.right,eyeHeight:move.crouch?1.12:1.7,crouching:move.crouch,grounded,weapon,health,armor,ammo,reserve,alive:playerAlive});
+    }
+  }
+  if(matchActive&&roundFreezeSeconds>0){
+    roundFreezeSeconds=Math.max(0,roundFreezeSeconds-dt);
+    buySeconds=Math.max(0,buySeconds-dt);
+    if(buyMenuOpen)$('#buyTimer').textContent=formatTime(buySeconds);
+    if(roundFreezeSeconds===0){notify('БОЙ НАЧАЛСЯ');}
+  }else if(matchActive&&buySeconds>0){buySeconds=Math.max(0,buySeconds-dt);if(buyMenuOpen)$('#buyTimer').textContent=formatTime(buySeconds);}
+  if(matchActive&&buySeconds<=0&&buyMenuOpen){closeBuyMenu();notify('ВРЕМЯ ПОКУПКИ ЗАКОНЧИЛОСЬ');}
+  if(aimLabActive&&matchActive&&!matchEnded)updateAimLabTargets(now);
+  if(!spawnEditorActive&&(controls.isLocked||touchControlsActive)&&matchActive&&!matchEnded&&roundFreezeSeconds<=0){
+    const forward=Number(move.forward)-Number(move.back),side=Number(move.right)-Number(move.left);
+    const movingInput=forward!==0||side!==0;
+    const targetMoveBlend=playerAlive&&movingInput?1:0;
+    playerMoveBlend+=(targetMoveBlend-playerMoveBlend)*Math.min(1,dt*(targetMoveBlend?10:7));
+    const speed=(move.crouch?3.1:(move.shift?7.8:5.2))*dt;
+    const len=Math.hypot(forward,side)||1;
+    if(playerAlive){
+      const oldX=camera.position.x,oldZ=camera.position.z;
+      const moving=movingInput;
+      setLoop('footsteps',moving,.32);
+      if(forward)controls.moveForward(forward/len*speed);
+      if(side)controls.moveRight(side/len*speed);
+      if(collides(camera.position.x,oldZ))camera.position.x=oldX;
+      if(collides(camera.position.x,camera.position.z))camera.position.z=oldZ;
+      velocityY-=16*dt;camera.position.y+=velocityY*dt;
+      const floorEye=((selectedMap==='custom'||selectedMap==='dust2')||selectedMap==='dust2'?customMapGroundY(camera.position.x,camera.position.z):0)+(move.crouch?1.12:1.7);
+      if(camera.position.y<floorEye){camera.position.y=floorEye;velocityY=0;grounded=true;}
+      if(grounded)camera.position.y+=(floorEye-camera.position.y)*Math.min(1,dt*16);
+      if(grounded&&moving)playerWalkPhase+=dt*(move.shift?13:move.crouch?6:9);
+      playerStrafeLean+=(side*.035-playerStrafeLean)*Math.min(1,dt*8);
+    }
+    if((mouseFireHeld||touchFireHeld)&&playerAlive)shoot();
+    if(!playerAlive||(!forward&&!side))setLoop('footsteps',false);
+    if(!aimLabActive)updateBots(dt,now);matchSeconds-=dt;
+    if(matchSeconds<=0){if(aimLabActive){matchSeconds=3600;}else if(isOnlineMatch){if(window.fableOnlineIsHost&&!onlineTimeoutSent){onlineTimeoutSent=true;window.fableOnlineSend?.({type:'round_timeout'});}}else endRound(bots.filter(b=>b.alive&&b.team===playerTeam).length+(playerAlive?1:0)>bots.filter(b=>b.alive&&b.team===enemyTeam).length);}
+    // Weapon sway is cosmetic; the camera is never rotated by the firing animation.
+    recoilKick=Math.max(0,recoilKick-dt*(weapon===1?1.15:1.7));
+    recoilSide*=Math.max(0,1-dt*9);recoilRoll*=Math.max(0,1-dt*10);
+    cameraRecoil=Math.max(0,cameraRecoil-dt*.055);shotBloom=Math.max(0,shotBloom-dt*.012);
+    const recoilDelta=cameraRecoil-appliedCameraRecoil;
+    camera.rotation.x=clamp(camera.rotation.x+recoilDelta,-1.35,1.35);appliedCameraRecoil=cameraRecoil;
+    const walkWave=Math.sin(playerWalkPhase),walkDouble=Math.sin(playerWalkPhase*2);
+    const moveBob=playerMoveBlend*(move.crouch ? .012 : .026);
+    const jumpOffset=grounded?0:clamp((camera.position.y-(move.crouch?1.12:1.7))*.035,-.035,.045);
+    gun.position.y=-.12+walkDouble*moveBob*.55+Math.sin(now*.004)*.002-recoilKick*.62-jumpOffset;
+    gun.position.z=recoilKick*.9+Math.abs(walkWave)*playerMoveBlend*.025;
+    gun.position.x=.1+walkWave*moveBob*.45+recoilSide;
+    gun.rotation.x=-recoilKick*1.35+walkDouble*playerMoveBlend*.018;
+    gun.rotation.y=walkWave*playerMoveBlend*.018;
+    gun.rotation.z=recoilRoll-playerStrafeLean*.42+walkWave*playerMoveBlend*.012;
+    arms.position.set(playerStrafeLean*.18,move.crouch?-.10:0,Math.abs(walkWave)*playerMoveBlend*.018);
+    arms.rotation.set(walkDouble*playerMoveBlend*.012,-playerStrafeLean*.18,playerStrafeLean*.65+walkWave*playerMoveBlend*.012);
+    if(inspectTimer>0){
+      inspectTimer=Math.max(0,inspectTimer-dt);
+      const p=1-inspectTimer/1.15;
+      const wave=Math.sin(Math.PI*p);
+      if(weapon===3){
+        knife.rotation.y=wave*.72;
+        knife.rotation.x=-wave*.38;
+        knife.position.y=wave*.12;
+      }else{
+        gun.rotation.y=wave*.62;
+        gun.rotation.x+=wave*.18;
+        gun.rotation.z+=wave*.12;
+        gun.position.x+=wave*.22;
+        gun.position.y+=wave*.10;
+        gun.position.z-=wave*.18;
+      }
+    }else{
+      knife.rotation.set(0,0,0);
+      knife.position.y=0;
+      gun.rotation.y=0;
+    }
+    hudClock+=dt;if(hudClock>.25){hudClock=0;$('#timer').textContent=formatTime(matchSeconds);}
+  }
+  renderer.render(scene,camera);
+}
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();if(renderer.domElement.parentElement===menuCharacterStage)sizeMenuCharacterView();else{renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio||1,touchControlsActive?1:1.25));}});
+hudUpdate();requestAnimationFrame(animate);
+
+
+function purchaseItem(item){
+  if(!buyMenuOpen||!matchActive||item.disabled||buySeconds<=0){
+    $('#buyMessage').textContent='Покупка сейчас недоступна';return;
+  }
+  if(money<item.price){
+    $('#buyMessage').textContent='Не хватает $'+(item.price-money)+' для покупки';return;
+  }
+  if(item.action==='armor'){armor=100;hasHelmet=false;}
+  else if(item.action==='helmet'){armor=100;hasHelmet=true;}
+  else if(item.action==='ak'){
+    ownedWeapons.add(1);persistOwnedWeapons();ammoPools[1]={ammo:30,reserve:90};setWeapon(1);
+  }
+  else if(item.action==='usp'){
+    ownedWeapons.add(2);persistOwnedWeapons();ammoPools[2]={ammo:12,reserve:36};setWeapon(2);
+  }
+  else if(item.action.startsWith('weapon_')){
+    const id=Number(item.action.slice(7)),def=weaponDefs[id];
+    if(!def){ $('#buyMessage').textContent='Оружие пока недоступно';return; }
+    ownedWeapons.add(id);persistOwnedWeapons();ammoPools[id]={ammo:def.mag,reserve:def.reserve};setWeapon(id);
+  }
+  else if(item.action==='ammo'){
+    const pool=ammoPools[weapon],def=weaponDefs[weapon];
+    if(!pool||!def||weapon===3){$('#buyMessage').textContent='Для этого предмета нет боезапаса';return;}
+    if(pool.reserve>=def.reserve){$('#buyMessage').textContent='Запас патронов уже полный';return;}
+    pool.reserve=def.reserve;reserve=pool.reserve;ammo=pool.ammo;
+  }
+  else if(item.action==='medkit'){if(health>=100){$('#buyMessage').textContent='Здоровье уже полное';return;}health=Math.min(100,health+50);}
+  else {$('#buyMessage').textContent='Этот предмет пока не добавлен в игру';return;}
+  money-=item.price;playSound('weapon_buy',.65);
+  $('#buyMessage').textContent='КУПЛЕНО: '+item.name;
+  hudUpdate();renderBuyMenu();
+}
+function openBuyMenu(){
+  if(!matchActive||matchEnded||buySeconds<=0||!playerAlive||buyMenuOpen)return;
+  buyMenuOpen=true;buyMenu.classList.add('open');buyMenu.setAttribute('aria-hidden','false');
+  renderBuyMenu();controls.unlock();menu.style.display='none';hud.style.display='block';
+}
+function closeBuyMenu(){
+  if(!buyMenuOpen)return;
+  buyMenuOpen=false;buyMenu.classList.remove('open');buyMenu.setAttribute('aria-hidden','true');
+  if(matchActive&&!matchEnded&&playerAlive)controls.lock();
+}
+document.querySelector('#buyClose').addEventListener('click',closeBuyMenu);
+document.querySelector('#buyShortcut').addEventListener('click',openBuyMenu);
+document.addEventListener('click',event=>{if(event.target.closest('button'))playSound('menu_click',.3);});
+document.querySelectorAll('.buy-tabs button').forEach(button=>button.addEventListener('click',()=>{
+  buyTab=button.dataset.tab;document.querySelectorAll('.buy-tabs button').forEach(b=>b.classList.toggle('active',b===button));selectedBuyItem=null;renderBuyMenu();
+}));
+document.querySelector('#buyPurchase').addEventListener('click',()=>{if(selectedBuyItem)purchaseItem(selectedBuyItem);});
++amount);}}
+window.rebornEconomyBombPlant=()=>applyBombReward('plant');window.rebornEconomyBombDefuse=()=>applyBombReward('defuse');
+window.rebornEconomyTeamKill=()=>{addMoney(-300);hudUpdate();notify('УБИЙСТВО СОЮЗНИКА · −$300');};
+let velocityY=0, grounded=true, lastShot=0, playerInvulnerableUntil=0;
+let playerMoveBlend=0,playerWalkPhase=0,playerStrafeLean=0;
+let playerAlive=true, spectatorMode=false, spectatorBot=null;
+const move={forward:false,back:false,left:false,right:false,shift:false,crouch:false};
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+let toastTimer=0;
+function notify(s){toast.textContent=s;clearTimeout(toastTimer);toastTimer=setTimeout(()=>toast.textContent='',1800);}
+function addKillFeed(killerName,weaponName){const feed=$('#killFeed');if(!feed)return;const row=document.createElement('div');row.className='kill-row';const killer=document.createElement('b');killer.textContent=killerName;const icon=document.createElement('span');icon.className='kill-weapon';icon.textContent=weaponName==='USP-S'?'◆':'▰';const victim=document.createElement('span');victim.textContent='БОТ';row.append(killer,icon,victim);feed.prepend(row);while(feed.children.length>5)feed.lastElementChild.remove();setTimeout(()=>{row.classList.add('fade');setTimeout(()=>row.remove(),500);},5000);}
+function hudUpdate(){
+  $('#health').textContent=Math.round(health); $('#armor').textContent=Math.round(armor); $('#kills').textContent=aimLabActive?aimLabHits:kills; $('#deaths').textContent=aimLabActive?Math.max(0,aimLabShots-aimLabHits):deaths;
+  $('#ammo').textContent=aimLabActive?'∞':weapon===3?'∞':ammo+' / '+reserve;
+  $('#weaponName').textContent=weaponDefs[weapon].name;
+  $('#timer').textContent=formatTime(matchSeconds);
+  $('#score').textContent=aimLabActive?'AIM LAB':roundsBlue+' : '+roundsRed;$('#round').textContent=aimLabActive?'ТРЕНИРОВКА': 'РАУНД '+roundNumber+' / 24';
+}
+function formatTime(s){const n=Math.max(0,Math.ceil(s));return String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0');}
+const buyItems={
+ gear:[{name:'Бронежилет',price:650,icon:'▰',action:'armor'},{name:'Бронежилет + шлем',price:1000,icon:'⬟',action:'helmet'},{name:'Аптечка',price:500,icon:'+',action:'medkit'}],
+ pistols:[{name:'USP-S',price:200,icon:'◀',action:'usp'},{name:'Glock-18',price:200,icon:'◀',action:'weapon_4'},{name:'Desert Eagle',price:700,icon:'◀',action:'weapon_5'},{name:'Боезапас',price:150,icon:'▤',action:'ammo'}],
+ smg:[{name:'UMP-45',price:1200,icon:'▰',action:'weapon_6'},{name:'MP7',price:1500,icon:'▰',action:'weapon_9'},{name:'P90',price:2350,icon:'▰',action:'weapon_10'}],
+ rifles:[{name:'AK-47',price:2700,icon:'━',action:'ak'},{name:'M4A1-S',price:2900,icon:'━',action:'weapon_7'},{name:'AWP',price:4750,icon:'━',action:'weapon_8'}],
+ grenades:[{name:'Светошумовая граната',price:200,icon:'●',disabled:true},{name:'Дымовая граната',price:300,icon:'●',disabled:true},{name:'Осколочная граната',price:300,icon:'●',disabled:true}]
+};
+const buyMenu=document.querySelector('#buyMenu'),buyGrid=document.querySelector('#buyGrid');
+let buyTab='pistols';
+const shopShapes={
+  'AK-47':'<path d="M12 30h18l7-5h35l9 5h20v7H79l-9 5H42l-8-5H12z"/><path d="M45 42l8 0 4 17-8 0zM75 26l18-3 3 4-17 4z"/>',
+  'M4A1-S':'<path d="M10 31h22l8-5h35l8 5h18v7H79l-7 5H42l-8-5H10z"/><path d="M44 42h9l3 15h-9zM83 28h19v5H83z"/>',
+  'AWP':'<path d="M7 31h25l8-5h43l8 5h13v6H88l-8 5H42l-8-5H7z"/><path d="M45 42h8l4 14h-9zM48 22h28v5H48z"/>',
+  'UMP-45':'<path d="M15 30h18l7-5h28l8 5h18v8H77l-7 5H41l-8-5H15z"/><path d="M45 42h9l3 14h-9z"/>',
+  'MP7':'<path d="M17 29h20l6-5h27l8 5h15v8H77l-7 5H43l-7-5H17z"/><path d="M47 42h8l3 13h-9z"/>',
+  'P90':'<path d="M15 26h70l8 7-8 11H25l-10-7z"/><path d="M45 43h10l4 13H48z"/>',
+  'USP-S':'<path d="M27 29h34l8 4h13v7H69l-8 4H36l-9-5z"/><path d="M40 43h12l3 16H43zM80 31h18v6H80z"/>',
+  'Glock-18':'<path d="M28 29h38l8 5h12v7H71l-8 4H37l-9-5z"/><path d="M41 43h12l3 15H44z"/>',
+  'Desert Eagle':'<path d="M24 27h48l10 7h12v8H76l-8 4H34l-10-6z"/><path d="M42 44h13l4 15H45z"/>'
+};
+let selectedBuyItem=null;
+const buyDescriptions={
+  'USP-S':'Точный стартовый пистолет с глушителем. Подходит для аккуратной стрельбы.','Боезапас':'Пополняет запас патронов для выбранного оружия.','Аптечка':'Восстанавливает здоровье, но не выше 100.',
+  'AK-47':'Мощная автоматическая винтовка. Основное оружие стороны Т.',
+  'Бронежилет':'Защита корпуса от входящего урона.',
+  'Бронежилет + шлем':'Полный комплект защиты головы и корпуса.',
+  'Glock-18':'Стартовый пистолет стороны Т.',
+  'M4A1-S':'Винтовка стороны КТ с глушителем.',
+  'Desert Eagle':'Тяжёлый пистолет с высоким уроном.',
+  'AWP':'Снайперская винтовка для дальних дистанций.'
+};
+function updateBuyPreview(item){
+  selectedBuyItem=item;
+  const shape=shopShapes[item?.name]||'<circle cx="60" cy="36" r="13"/>';
+  $('#buyPreviewSvg').innerHTML='<svg viewBox="0 0 120 70" role="img" aria-label="Изображение '+(item?.name||'предмета')+'"><g fill="currentColor" stroke="#101719" stroke-width="1.5" stroke-linejoin="round">'+shape+'</g></svg>';
+  $('#buyPreviewName').textContent=item?.name||'ВЫБЕРИ ПРЕДМЕТ';
+  $('#buyPreviewCategory').textContent=buyTab==='gear'?'СНАРЯЖЕНИЕ':buyTab==='pistols'?'ПИСТОЛЕТ':buyTab==='rifles'?'ВИНТОВКА':buyTab==='smg'?'ПИСТОЛЕТ-ПУЛЕМЁТ':'ГРАНАТА';
+  $('#buyPreviewType').textContent=item?.disabled?'СКОРО В ИГРЕ':item?.action?'ДОСТУПНО ДЛЯ ПОКУПКИ':'ПРЕДМЕТ';
+  $('#buyPreviewDesc').textContent=buyDescriptions[item?.name]||'Предмет экипировки для матча.';
+  $('#buyPreviewPrice').textContent='$'+(item?.price??0);
+  const stats={
+    'AK-47':['34','30 / 90','ДАЛЬНЯЯ'],'USP-S':['42','12 / 36','СРЕДНЯЯ'],
+    'Glock-18':['25','20 / 120','СРЕДНЯЯ'],'Desert Eagle':['62','7 / 35','ДАЛЬНЯЯ'],
+    'UMP-45':['29','25 / 100','СРЕДНЯЯ'],'MP7':['27','30 / 120','СРЕДНЯЯ'],
+    'P90':['24','50 / 100','СРЕДНЯЯ'],'M4A1-S':['31','25 / 75','ДАЛЬНЯЯ'],
+    'AWP':['90','5 / 30','ДАЛЬНЯЯ'],'Боезапас':['—','ПОПОЛНЕНИЕ','—'],'Аптечка':['+50','—','—']
+  };
+  const stat=stats[item?.name]||['—','—','—'];
+  $('#buyStatDamage').textContent=stat[0];$('#buyStatAmmo').textContent=stat[1];$('#buyStatRange').textContent=stat[2];
+  const purchase=$('#buyPurchase');
+  const activeDef=weaponDefs[weapon];
+  const alreadyFull=(item?.action==='ammo'&&!!ammoPools[weapon]&&!!activeDef&&ammoPools[weapon].reserve>=activeDef.reserve)||(item?.action==='medkit'&&health>=100);
+  purchase.disabled=!item||!!item.disabled||!item.action||money<item.price||buySeconds<=0||alreadyFull;
+  purchase.innerHTML=purchase.disabled?'НЕДОСТУПНО <span>—</span>':'КУПИТЬ <span>↗</span>';
+  document.querySelectorAll('.buy-card').forEach(card=>card.classList.toggle('selected',Number(card.dataset.index)===((buyItems[buyTab]||[]).indexOf(item))));
+}
+function renderBuyMenu(){
+  $('#buyMoney').textContent='$'+money;
+  $('#buyTimer').textContent=formatTime(buySeconds);
+  $('#buyTeamLabel').textContent='СТОРОНА · '+(playerTeam==='blue'?'КТ':'Т');
+  buyGrid.innerHTML='';
+  const items=buyItems[buyTab]||[];
+  items.forEach((item,index)=>{
+    const card=document.createElement('button');
+    const unaffordable=money<item.price;
+    card.className='buy-card';
+    card.dataset.index=String(index);
+    card.disabled=false;
+    card.classList.toggle('coming-soon',!!item.disabled);
+    card.classList.toggle('unaffordable',!item.disabled&&unaffordable);
+    card.setAttribute('aria-label',item.name+' — $'+item.price);
+    const shape=shopShapes[item.name]||'<circle cx="60" cy="36" r="13"/>';
+    card.innerHTML='<span class="slot">'+String(index+1).padStart(2,'0')+'</span><span class="item-name"></span><span class="shop-preview"><svg viewBox="0 0 120 70" role="img" aria-label="Миниатюра"><g fill="currentColor" stroke="#111820" stroke-width="1.5" stroke-linejoin="round">'+shape+'</g></svg></span><span class="price"></span>';
+    card.querySelector('.item-name').textContent=item.name;
+    card.querySelector('.price').textContent='$'+item.price+(unaffordable?' · НЕ ХВАТАЕТ':'');
+    card.addEventListener('click',()=>updateBuyPreview(item));
+    buyGrid.appendChild(card);
+  });
+  const current=items.includes(selectedBuyItem)?selectedBuyItem:(items.find(item=>!item.disabled&&item.action)||items[0]);
+  updateBuyPreview(current||null);
+}
+function saveActiveWeaponAmmo(){
+  if(weapon===3)return;
+  if(!ammoPools[weapon])ammoPools[weapon]={ammo:ammo,reserve:reserve};
+  ammoPools[weapon].ammo=ammo;
+  ammoPools[weapon].reserve=reserve;
+}
+function syncWeaponModels(){
+  akModel.visible=weapon===1;
+  uspModel.visible=weapon===2;
+  for(const [id,model] of Object.entries(extraWeaponModels))model.visible=weapon===Number(id);
+  gun.visible=playerAlive&&weapon!==3;
+  arms.visible=playerAlive;
+  knife.visible=playerAlive&&weapon===3;
+}
+function setWeapon(n){
+  n=Number(n);
+  if(!weaponDefs[n])return;
+  // Switching slots never removes a purchased weapon or grants ownership.
+  if(!aimLabActive&&n!==3&&!ownedWeapons.has(n)){
+    notify('СНАЧАЛА КУПИ ОРУЖИЕ В МАГАЗИНЕ · B');
+    return;
+  }
+  if(weapon!==n&&matchActive)playSound(n===2?'draw_usp':'weapon_switch',.45);
+  saveActiveWeaponAmmo();
+  weapon=n;reloading=false;reloadToken++;if(n!==8)setAwpScope(false);
+  if(n!==3){
+    const def=weaponDefs[n];
+    if(!ammoPools[n])ammoPools[n]={ammo:def.mag,reserve:def.reserve};
+    ammo=ammoPools[n].ammo;
+    reserve=ammoPools[n].reserve;
+  }else{
+    ammo=0;reserve=0;
+  }
+  syncWeaponModels();
+  if(!aimLabActive)window.fableOnlineSend?.({type:'action',action:'weapon',weapon:n});
+  hudUpdate();
+}
+function reload(){
+  const def=weaponDefs[weapon];
+  if(weapon===3||reloading||ammo>=def.mag||reserve<=0||!matchActive)return;
+  reloading=true;const token=++reloadToken;window.fableOnlineSend?.({type:'action',action:'reload',weapon});notify('ПЕРЕЗАРЯДКА');
+  const reloadSounds={1:'reload_ak',4:'reload_glock',5:'reload_deagle',6:'reload_ump45',7:'reload_m4a1s',10:'reload_p90'};
+  const reloadSound=reloadSounds[weapon];
+  if(reloadSound)playSound(reloadSound,.75);
+  setTimeout(()=>{
+    if(token!==reloadToken)return;
+    const count=Math.min(def.mag-ammo,reserve);ammo+=count;reserve-=count;saveActiveWeaponAmmo();reloading=false;hudUpdate();
+  },def.reload);
+}
+function collides(x,z,r=.38){
+  const mapScale=selectedMap==='sandstone'?.78:1;
+  const boundX=selectedMap==='urban'?47.2:38.2*mapScale,boundZ=selectedMap==='urban'?47.2:37.2*mapScale;
+  const minX=-boundX,maxX=boundX,minZ=-boundZ,maxZ=boundZ;
+  if(x<minX+r||x>maxX-r||z<minZ+r||z>maxZ-r)return true;
+  return solids.some(s=>x+r>s.minX&&x-r<s.maxX&&z+r>s.minZ&&z-r<s.maxZ);
+}
+function findBotPath(sx,sz,tx,tz){
+  const cell=1.6,min=-48,count=60,total=count*count;
+  const index=(x,z)=>z*count+x;
+  const coord=(v)=>min+(v+.5)*cell;
+  const sxg=Math.max(0,Math.min(count-1,Math.floor((sx-min)/cell)));
+  const szg=Math.max(0,Math.min(count-1,Math.floor((sz-min)/cell)));
+  const start=index(sxg,szg),parent=new Int32Array(total);parent.fill(-2);
+  const queue=new Int32Array(total);let head=0,tail=0,goal=-1;
+  queue[tail++]=start;parent[start]=-1;
+  const dirs=[[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[1,-1],[-1,1],[1,1]];
+  while(head<tail){
+    const cur=queue[head++],cx=cur%count,cz=Math.floor(cur/count),wx=coord(cx),wz=coord(cz);
+    if(Math.hypot(wx-tx,wz-tz)<=2.35){goal=cur;break;}
+    for(const [ox,oz] of dirs){
+      const nx=cx+ox,nz=cz+oz;if(nx<0||nz<0||nx>=count||nz>=count)continue;
+      const ni=index(nx,nz);if(parent[ni]!==-2)continue;
+      const px=coord(nx),pz=coord(nz);
+      if(collides(px,pz,.43))continue;
+      if(ox&&oz&&(collides(coord(cx+ox),wz,.43)||collides(wx,coord(cz+oz),.43)))continue;
+      parent[ni]=cur;queue[tail++]=ni;
+    }
+  }
+  if(goal<0)return [];
+  const route=[];for(let at=goal;at!==start&&at>=0;at=parent[at])route.push({x:coord(at%count),z:coord(Math.floor(at/count))});
+  route.reverse();return route;
+}
+function respawnPlayer(){
+  const occupied=bots.filter(b=>b.alive&&b.team===playerTeam).map(b=>({x:b.root.position.x,z:b.root.position.z}));
+  const p=chooseSpawn(playerTeam,null,occupied);camera.position.set(p[0],playerSpawnY(p[0],p[1]),p[1]);velocityY=0;grounded=true;health=100;armor=0;
+  playerInvulnerableUntil=performance.now()+2200;hudUpdate();notify('ВОЗРОЖДЕНИЕ');
+}
+function damagePlayer(amount,killerId=null){
+  if(!playerAlive||performance.now()<playerInvulnerableUntil||!matchActive)return;
+  playSound('player_hit',.65);
+  const absorbed=Math.min(armor,amount*.65);
+  armor=Math.round(Math.max(0,armor-absorbed));
+  health=Math.round(Math.max(0,health-(amount-absorbed)));hudUpdate();
+  if(health===0){
+    deaths++;playerAlive=false;spectatorMode=true;
+    playSound('player_death',.55);
+    gun.visible=false;arms.visible=false;knife.visible=false;
+    spectatorBot=bots.find(b=>b.alive&&b.team===playerTeam)||null;
+    notify('ВЫ УБИТЫ — РЕЖИМ НАБЛЮДАТЕЛЯ');
+    window.fableOnlineSend?.({type:'death',killerId});
+    hudUpdate();
+  }
+}
+function killBot(bot){
+  if(!bot.alive)return;bot.alive=false;scene.remove(bot.root);kills++;money+=300;hudUpdate();
+  notify('УБИЙСТВО · +$300');
+  addKillFeed('ВЫ',weaponDefs[weapon]?.name||'AK-47');
+  notify('ПРОТИВНИК УСТРАНЁН');
+  bot.nextRespawn=Infinity;
+}
+function clearShot(from,to){
+  // Проверяем отрезок выстрела по реальным мировым границам всех твёрдых
+  // объектов карты. Box3 учитывает масштаб mapRoot и не зависит от Raycaster.
+  const delta=new THREE.Vector3().subVectors(to,from);
+  const distance=delta.length();
+  if(distance<0.05)return true;
+  const ray=new THREE.Ray(from,delta.multiplyScalar(1/distance));
+  const box=new THREE.Box3();
+  const hitPoint=new THREE.Vector3();
+  for(const solid of solids){
+    const mesh=solid.mesh;
+    mesh.updateWorldMatrix(true,false);
+    box.setFromObject(mesh);
+    if(!box.isEmpty()&&ray.intersectBox(box,hitPoint)){
+      const hitDistance=from.distanceTo(hitPoint);
+      // Не считаем касание самой цели/последних сантиметров препятствием.
+      if(hitDistance>0.08&&hitDistance<distance-0.18)return false;
+    }
+  }
+  return true;
+}
+function shoot(){
+  if((!controls.isLocked&&!touchControlsActive)||!matchActive||matchEnded||!playerAlive||roundFreezeSeconds>0)return;
+  if(aimLabActive){aimLabShoot();return;}
+  const now=performance.now(),def=weaponDefs[weapon];
+  if(now-lastShot<def.delay||reloading)return;
+  lastShot=now;
+  window.fableOnlineSend?.({type:'action',action:'fire'});
+  if(weapon!==3){
+    const rifle=[1,6,7,9,10].includes(weapon),sniper=weapon===8,heavy=weapon===5;
+    recoilKick=Math.min(recoilKick+(sniper?.11:rifle?.075:heavy?.085:.035),.30);
+    recoilSide+=(Math.random()-.5)*(rifle?.035:heavy?.028:.014);
+    recoilRoll+=(Math.random()-.5)*.018;
+    cameraRecoil=Math.min(cameraRecoil+(sniper?.028:rifle?.014:heavy?.018:.006),.16);
+    shotBloom=Math.min(shotBloom+(sniper?.0004:rifle?.0032:heavy?.004:.0012),.025);
+  }
+  if(weapon===3){
+    playSound('knife_swing',.65);
+    const candidates=bots.filter(b=>b.alive&&b.team===enemyTeam);
+    const target=candidates.map(b=>({b,d:camera.position.distanceTo(b.root.position)})).filter(o=>o.d<2.7).sort((a,b)=>a.d-b.d)[0];
+    if(target){target.b.hp=Math.max(0,target.b.hp-GAME_DAMAGE);if(target.b.hp<=0)killBot(target.b);else notify('ПОПАДАНИЕ');}else notify('СЛИШКОМ ДАЛЕКО');
+    knife.rotation.x=-.8;setTimeout(()=>knife.rotation.x=0,130);return;
+  }
+  if(ammo<=0){notify('НЕТ ПАТРОНОВ — НАЖМИ R');return;}
+  const shotSounds={1:'gunshot_ak',2:'gunshot_usp',4:'gunshot_glock',5:'gunshot_deagle',6:'gunshot_ump45',7:'gunshot_m4a1s',10:'gunshot_p90'};
+  const shotSound=shotSounds[weapon];
+  if(shotSound)playSound(shotSound,.72);
+  ammo--;saveActiveWeaponAmmo();hudUpdate();
+  const airbornePenalty=grounded?0:0.03;
+  const spread=def.spread+shotBloom+airbornePenalty;
+  // Randomized shot dispersion grows during sustained fire and settles after a pause.
+  raycaster.setFromCamera(new THREE.Vector2((Math.random()-.5)*spread,(Math.random()-.5)*spread),camera);
+  raycaster.far=140;
+  const parts=[];for(const b of bots)if(b.alive)b.root.traverse(o=>{if(o.isMesh)parts.push(o);});
+  const remoteParts=[];for(const remote of remotePlayers.values())remote.root.traverse(o=>{if(o.isMesh)remoteParts.push(o);});
+  const hits=raycaster.intersectObjects([...parts,...remoteParts,...solids.map(s=>s.mesh)],false);
+  const tracerStart=raycaster.ray.origin.clone();
+  const tracerEnd=hits.length?hits[0].point.clone():tracerStart.clone().add(raycaster.ray.direction.clone().multiplyScalar(140));
+  spawnTracer(tracerStart,tracerEnd,0xffd36a);
+  if(hits.length){
+    const hit=hits[0];
+    const remoteTarget=hit.object.userData.playerId;
+    if(remoteTarget&&remoteTarget!==window.fableOnlinePlayerId){
+      const zone=hit.object===remotePlayers.get(remoteTarget)?.root.children[1]?'head':'body';
+      const damage=weapon===8?100:Math.max(1,Math.round(GAME_DAMAGE*(zone==='head'?2:1)));
+      window.fableOnlineSend?.({type:'action',action:'hit',targetId:remoteTarget,damage,weapon,zone});
+      notify('ПОПАДАНИЕ ПО ИГРОКУ');
+    }
+    const bot=bots.find(b=>b.alive&&b.root.getObjectById(hit.object.id));
+    if(bot){
+      if(bot.team===playerTeam){}
+      else {
+        const zone=hit.object.userData.hitZone||'body';
+        if(zone==='head')playSound('headshot',.32);
+        const zoneMultiplier=zone==='head'?3:zone==='legs'?.75:1;
+        // Все виды оружия используют одинаковый базовый урон; зона попадания даёт общий множитель.
+        const dealt=weapon===8?100:Math.max(1,Math.round(GAME_DAMAGE*zoneMultiplier));
+        bot.hp=Math.max(0,bot.hp-dealt);
+        if(bot.hp<=0)killBot(bot);
+      }
+    }
+  }
+  // Recoil moves the weapon model only; camera orientation remains controlled by mouse input.
+}
+async function startMatch(){
+  if((selectedMap==='custom'||selectedMap==='dust2')){
+    try{notify(selectedMap==='dust2'?'ЗАГРУЗКА CS DUST 2…':'ЗАГРУЗКА ПОЛЬЗОВАТЕЛЬСКОЙ КАРТЫ…');await loadCustomMap();}
+    catch(error){console.error(error);notify('ОШИБКА КАРТЫ: '+error.message);throw error;}
+  }
+  setLoop('menu_music',false);
+  aimLabActive=selectedMap==='aimlab';aimLabShots=0;aimLabHits=0;aimLabLastShot=0;aimLabWeaponIndex=0;
+  kills=0;deaths=0;health=100;armor=0;money=800;buySeconds=aimLabActive?0:15;roundFreezeSeconds=aimLabActive?0:6;hasHelmet=false;resetRoundAmmo(true);setWeapon(aimLabActive?1:2);playerAlive=true;spectatorMode=false;spectatorBot=null;gun.visible=!aimLabActive&&weapon!==3;arms.visible=!aimLabActive;knife.visible=!aimLabActive&&weapon===3;matchSeconds=aimLabActive?3600:100;matchEnded=false;matchActive=true;roundNumber=1;roundsBlue=0;roundsRed=0;
+  camera.rotation.order='YXZ';camera.rotation.set(0,0,0,'YXZ');recoilKick=0;recoilSide=0;recoilRoll=0;cameraRecoil=0;appliedCameraRecoil=0;shotBloom=0;
+  const p=assignRoundSpawns();camera.position.set(p[0],1.7,p[1]);hudUpdate();playSound('round_start',.8);
+  if(aimLabActive){createAimLabPanel();for(const t of aimLabTargets)resetAimLabTarget(t);notify('AIM LAB · ПОПАДАЙ ПО СВЕТЯЩИМСЯ СФЕРАМ');}else{clearAimLabPanel();notify('ЗАКУПКА · СТАРТ ЧЕРЕЗ 6 СЕКУНД');}
+  menu.style.display='none';hud.style.display='block';enterGameplay();
+}
+window.rebornStartMatch=startMatch;
+function onlineApplyRoundEnd(data){
+  if(!isOnlineMatch||!matchActive)return;
+  matchActive=false;onlineTimeoutSent=false;roundsBlue=Number(data.score?.CT)||0;roundsRed=Number(data.score?.T)||0;
+  hudUpdate();playSound('round_lose',.65);notify(data.winner?(data.winner===(playerTeam==='blue'?'CT':'T')?'РАУНД ЗА ВАМИ':'РАУНД ЗА ПРОТИВНИКОМ'):'НИЧЬЯ В РАУНДЕ');
+  if(roundsBlue>=13||roundsRed>=13){endMatch(playerTeam==='blue'?roundsBlue>roundsRed:roundsRed>roundsBlue);return;}
+  if(window.fableOnlineIsHost)setTimeout(()=>window.fableOnlineSend?.({type:'next_round'}),2300);
+}
+function onlineApplyRoundStart(data){
+  if(!isOnlineMatch)return;
+  roundNumber=Number(data.round)||roundNumber+1;roundsBlue=Number(data.score?.CT)||0;roundsRed=Number(data.score?.T)||0;
+  health=100;armor=0;buySeconds=15;roundFreezeSeconds=6;matchSeconds=100;playerAlive=true;spectatorMode=false;spectatorBot=null;onlineTimeoutSent=false;
+  resetRoundAmmo();setWeapon(weapon);gun.visible=weapon!==3;arms.visible=true;knife.visible=weapon===3;
+  const p=assignRoundSpawns();camera.position.set(p[0],1.7,p[1]);playerInvulnerableUntil=performance.now()+1800;matchActive=true;matchEnded=false;hudUpdate();enterGameplay();notify('РАУНД '+roundNumber+' · ЗАКУПКА');
+}
+window.rebornOnlineRoundEnd=onlineApplyRoundEnd;window.rebornOnlineRoundStart=onlineApplyRoundStart;
+function endRound(won){
+  if(isOnlineMatch||!matchActive||matchEnded)return;matchActive=false;
+  if(won){if(playerTeam==='blue')roundsBlue++;else roundsRed++;}else{if(playerTeam==='blue')roundsRed++;else roundsBlue++;}
+  const roundReward=won?2300:1400;money+=roundReward;
+  hudUpdate();playSound(won?'round_win':'round_lose',.8);notify((won?'РАУНД ЗА ВАМИ':'РАУНД ЗА ПРОТИВНИКОМ')+' · +$'+roundReward);
+  if(roundsBlue>=13||roundsRed>=13){endMatch(playerTeam==='blue'?roundsBlue>roundsRed:roundsRed>roundsBlue);return;}
+  roundNumber++;setTimeout(()=>{if(matchEnded)return;health=100;armor=0;buySeconds=15;roundFreezeSeconds=6;resetRoundAmmo();setWeapon(weapon);playerAlive=true;spectatorMode=false;spectatorBot=null;gun.visible=weapon!==3;arms.visible=true;knife.visible=weapon===3;kills=0;matchSeconds=100;const p=assignRoundSpawns();camera.position.set(p[0],1.7,p[1]);playerInvulnerableUntil=performance.now()+1800;matchActive=true;hudUpdate();enterGameplay();notify('ЗАКУПКА · СТАРТ ЧЕРЕЗ 6 СЕКУНД');},2200);
+}
+function endMatch(won){
+  if(matchEnded)return;matchEnded=true;matchActive=false;clearAimLabPanel();playSound(won?'round_win':'round_lose',.9);notify(won?'ПОБЕДА В МАТЧЕ':'ПОРАЖЕНИЕ');
+  setTimeout(()=>{controls.unlock();setLoop('menu_music',true,.35);menu.style.display='grid';$('#menuTitle').textContent=won?'ПОБЕДА':'МАТЧ ОКОНЧЕН';$('#menuText').textContent='Результат: '+kills+' фрагов · '+deaths+' смертей. Нажми, чтобы сыграть ещё раз.';},1200);
+}
+function openExitConfirm(){
+  if(!matchActive||matchEnded||exitConfirmOpen)return;
+  exitConfirmOpen=true;pauseMenuOpen=true;mouseFireHeld=false;touchFireHeld=false;
+  move.forward=move.back=move.left=move.right=move.shift=move.crouch=false;
+  const dialog=$('#exitConfirm');dialog.classList.add('visible');dialog.setAttribute('aria-hidden','false');
+  if(controls.isLocked)controls.unlock();
+}
+function closeExitConfirm(){
+  if(!exitConfirmOpen)return;
+  exitConfirmOpen=false;pauseMenuOpen=false;
+  const dialog=$('#exitConfirm');dialog.classList.remove('visible');dialog.setAttribute('aria-hidden','true');
+  if(matchActive&&!matchEnded&&playerAlive)enterGameplay();
+}
+function confirmExitMatch(){
+  exitConfirmOpen=false;pauseMenuOpen=false;matchActive=false;matchEnded=true;clearAimLabPanel();buyMenuOpen=false;
+  $('#exitConfirm').classList.remove('visible');$('#exitConfirm').setAttribute('aria-hidden','true');
+  $('#buyMenu').classList.remove('open');$('#buyMenu').setAttribute('aria-hidden','true');
+  controls.unlock();setLoop('menu_music',true,.35);hud.style.display='none';menu.style.display='grid';
+  $('#menuTitle').innerHTML='МАТЧ <em>ЗАВЕРШЁН</em>';
+  $('#menuText').textContent='Ты покинул матч. Нажми «Играть», чтобы начать новый.';
+  
+}
+$('#exitContinue').addEventListener('click',closeExitConfirm);
+$('#exitLeave').addEventListener('click',confirmExitMatch);
+$('#pauseSettings').addEventListener('click',()=>{
+  const modal=$('#settingsModal');
+  modal.classList.add('visible');modal.setAttribute('aria-hidden','false');
+});
+
+controls.addEventListener('lock',()=>{setLoop('menu_music',false);menu.style.display='none';hud.style.display='block';});
+controls.addEventListener('unlock',()=>{setLoop('footsteps',false);if(buyMenuOpen||exitConfirmOpen)return;if(!matchEnded&&!matchActive){leaveGameplayTouchUI();setLoop('menu_music',true,.35);menu.style.display='grid';hud.style.display='none';}});
+addEventListener('keydown',e=>{
+  if(e.code==='F6'){if(!e.repeat)toggleSpawnEditor();return;}
+  if(spawnEditorActive)return;
+  if(e.code==='KeyW')move.forward=true;if(e.code==='KeyS')move.back=true;
+  if(e.code==='KeyA')move.left=true;if(e.code==='KeyD')move.right=true;
+  if(e.code==='ShiftLeft'||e.code==='ShiftRight')move.shift=true;
+  if(e.code==='KeyC')move.crouch=true;
+  if(e.code==='Space'&&grounded&&controls.isLocked&&roundFreezeSeconds<=0){playSound('jump',.55);velocityY=6.2;grounded=false;}
+  if(e.code==='KeyB'){if(buyMenuOpen)closeBuyMenu();else openBuyMenu();return;}
+  if(e.code==='Escape'&&buyMenuOpen){e.preventDefault();closeBuyMenu();return;}
+  if(e.code==='Escape'&&matchActive&&!matchEnded){e.preventDefault();e.stopImmediatePropagation();openExitConfirm();return;}
+  if(e.code==='KeyR')reload();
+  if(e.code==='KeyF'&&controls.isLocked&&matchActive&&playerAlive&&!buyMenuOpen&&inspectTimer<=0)inspectTimer=1.15;
+  if(e.code==='Digit1')setWeapon(1);
+  if(e.code==='Digit2')setWeapon(2);if(e.code==='Digit3')setWeapon(3);
+  if(e.code==='Digit4')setWeapon(4);if(e.code==='Digit5')setWeapon(5);
+  if(e.code==='Digit6')setWeapon(6);if(e.code==='Digit7')setWeapon(7);if(e.code==='Digit8')setWeapon(8);
+  if(e.code==='Digit9')setWeapon(9);if(e.code==='Digit0')setWeapon(10);
+});
+addEventListener('keyup',e=>{
+  if(e.code==='KeyW')move.forward=false;if(e.code==='KeyS')move.back=false;
+  if(e.code==='KeyA')move.left=false;if(e.code==='KeyD')move.right=false;
+  if(e.code==='ShiftLeft'||e.code==='ShiftRight')move.shift=false;
+  if(e.code==='KeyC')move.crouch=false;
+});
+addEventListener('mousedown',e=>{
+  if(e.button===2){if(weapon===8)setAwpScope(true);return;}
+  if(e.button!==0)return;
+  mouseFireHeld=true;
+  shoot();
+});
+addEventListener('mouseup',e=>{if(e.button===0)mouseFireHeld=false;if(e.button===2)setAwpScope(false);});
+addEventListener('blur',()=>{mouseFireHeld=false;});
+document.addEventListener('pointerlockchange',()=>{if(!controls.isLocked)mouseFireHeld=false;});
+function updateBots(dt,now){
+  if(roundFreezeSeconds>0)return;
+  const living=bots.filter(b=>b.alive);
+  // Solid body separation: resolve overlap several times before AI movement.
+  const bodyGap=1.02;
+  for(let pass=0;pass<3;pass++){
+    for(let i=0;i<living.length;i++)for(let j=i+1;j<living.length;j++){
+      const a=living[i].root.position,b=living[j].root.position;
+      let dx=b.x-a.x,dz=b.z-a.z,d=Math.hypot(dx,dz);
+      if(d>=bodyGap)continue;
+      if(d<.001){dx=(i%2?1:-1);dz=(j%2?1:-1);d=Math.hypot(dx,dz);}
+      const overlap=bodyGap-d,ux=dx/d,uz=dz/d;
+      const ax=a.x-ux*overlap*.5,az=a.z-uz*overlap*.5;
+      const bx=b.x+ux*overlap*.5,bz=b.z+uz*overlap*.5;
+      const canA=!collides(ax,az,.42),canB=!collides(bx,bz,.42);
+      if(canA&&canB){a.x=ax;a.z=az;b.x=bx;b.z=bz;}
+      else if(canA){a.x-=ux*overlap;a.z-=uz*overlap;}
+      else if(canB){b.x+=ux*overlap;b.z+=uz*overlap;}
+    }
+  }
+  for(const bot of bots){
+    if(!bot.alive)continue;
+    const pos=bot.root.position;
+    let target=null,dist=Infinity;
+    if(bot.team!==playerTeam){
+      if(playerAlive){
+        target={position:camera.position,isPlayer:true};
+        dist=Math.hypot(camera.position.x-pos.x,camera.position.z-pos.z);
+      }
+      for(const ally of living){
+        if(!ally.alive||ally.team!==playerTeam)continue;
+        const d=Math.hypot(ally.root.position.x-pos.x,ally.root.position.z-pos.z);
+        if(d<dist){dist=d;target={position:ally.root.position,bot:ally};}
+      }
+    }else{
+      // CT teammates hunt only red-team bots; never treat the player as an enemy or follow target.
+      for(const enemy of living){
+        if(enemy===bot||!enemy.alive||enemy.team===bot.team)continue;
+        const d=Math.hypot(enemy.root.position.x-pos.x,enemy.root.position.z-pos.z);
+        if(d<dist){dist=d;target={position:enemy.root.position,bot:enemy};}
+      }
+    }
+    // Цель каждый кадр выбирается по ближайшему противнику; фиксированных маршрутных точек нет.
+    bot.phase+=dt*7;
+    const combatRange=40;
+    const movingBot=dist>combatRange;
+    if(bot.mixer){bot.mixer.update(dt);setTeamCharacterAnimation(bot,movingBot?'run':'idle');}
+    const stride=movingBot?Math.sin(bot.phase)*.52:0;
+    bot.legs[0].rotation.x=stride;bot.legs[1].rotation.x=-stride;
+    bot.feet[0].rotation.x=-stride*.42;bot.feet[1].rotation.x=stride*.42;
+    bot.arms[0].rotation.x=-stride*.48;bot.arms[1].rotation.x=stride*.48;
+    bot.torso.position.y=1.28+(movingBot?Math.abs(Math.sin(bot.phase*2))*.035:0);
+    bot.chest.position.y=1.42+(movingBot?Math.abs(Math.sin(bot.phase*2))*.035:0);
+    bot.head.position.y=1.88+(movingBot?Math.abs(Math.sin(bot.phase*2))*.035:0);
+    if(!target)continue;
+    const dx=target.position.x-pos.x,dz=target.position.z-pos.z,d=Math.hypot(dx,dz);
+    // Rebuild a compact grid route when needed; target motion alone does not force a full search every frame.
+    if(now>bot.pathAt||!bot.path.length||!bot.pathTarget||Math.hypot(target.position.x-bot.pathTarget.x,target.position.z-bot.pathTarget.z)>2.2){
+      bot.path=findBotPath(pos.x,pos.z,target.position.x,target.position.z);
+      bot.pathTarget={x:target.position.x,z:target.position.z};bot.pathCursor=0;bot.pathAt=now+620+(bot.index%4)*75;
+    }
+    while(bot.pathCursor<bot.path.length&&Math.hypot(bot.path[bot.pathCursor].x-pos.x,bot.path[bot.pathCursor].z-pos.z)<1.05)bot.pathCursor++;
+    const waypoint=bot.path[bot.pathCursor]||target.position;
+    const moveDx=waypoint.x-pos.x,moveDz=waypoint.z-pos.z;
+    bot.root.rotation.y=Math.atan2(dx,dz);
+    const muzzle=pos.clone().add(new THREE.Vector3(Math.sin(bot.root.rotation.y)*.48,1.55,Math.cos(bot.root.rotation.y)*.48));
+    const aim=target.position.clone?target.position.clone():new THREE.Vector3(target.position.x,1.25,target.position.z);
+    aim.y=target.isPlayer?camera.position.y:1.25;
+    const hasSight=clearShot(muzzle,aim);
+    if(d>combatRange||!hasSight){
+      const waypointDistance=Math.hypot(moveDx,moveDz);
+      const step=Math.min(4.6*dt,Math.max(.12,waypointDistance-.48));
+      const baseAngle=Math.atan2(moveDx,moveDz);
+      if(now>(bot.nextThink||0)){
+        bot.nextThink=now+850+Math.random()*900;
+        bot.pathBias=Math.random()<.5?-1:1;
+      }
+      // Бот сам выбирает направление обхода: проверяет несколько углов,
+      // избегает стен и союзников, но продолжает двигаться к выбранному врагу.
+      const bias=bot.pathBias||1;
+      const offsets=[0,bias*.42,-bias*.42,bias*.88,-bias*.88,bias*1.35,-bias*1.35,bias*2.05,-bias*2.05,bias*2.7,-bias*2.7,Math.PI];
+      let best=null,bestScore=Infinity;
+      for(const offset of offsets){
+        const angle=baseAngle+offset;
+        const vx=Math.sin(angle),vz=Math.cos(angle);
+        const nx=pos.x+vx*step,nz=pos.z+vz*step;
+        if(collides(nx,nz,.38))continue;
+        let crowdPenalty=0,blocked=false;
+        for(const other of living){
+          if(other===bot||!other.alive)continue;
+          const od=Math.hypot(nx-other.root.position.x,nz-other.root.position.z);
+          const current=Math.hypot(pos.x-other.root.position.x,pos.z-other.root.position.z);
+          if(od<1.02&&(current>=1.02||od<current-.005)){blocked=true;break;}
+          if(od<1.35)crowdPenalty+=(1.35-od)*1.8;
+        }
+        if(blocked)continue;
+        const remaining=Math.hypot(waypoint.x-nx,waypoint.z-nz);
+        const score=remaining+Math.abs(offset)*.38+crowdPenalty+Math.random()*.035;
+        if(score<bestScore){bestScore=score;best=[nx,nz];}
+      }
+      if(best){pos.x=best[0];pos.z=best[1];}
+      else{
+        bot.path=[];bot.pathAt=0;bot.pathBias=-(bot.pathBias||1);
+        const angle=baseAngle+(bot.pathBias||1)*Math.PI/2;
+        const nx=pos.x+Math.sin(angle)*step,nz=pos.z+Math.cos(angle)*step;
+        const teammateClear=living.every(other=>other===bot||!other.alive||Math.hypot(nx-other.root.position.x,nz-other.root.position.z)>=1.02);
+        if(!collides(nx,nz,.42)&&teammateClear)pos.set(nx,0,nz);
+      }
+      const moved=Math.hypot(pos.x-bot.lastX,pos.z-bot.lastZ);
+      if(moved<.025)bot.stuckTime=(bot.stuckTime||0)+dt;else bot.stuckTime=0;
+      bot.lastX=pos.x;bot.lastZ=pos.z;
+      if(bot.stuckTime>.72){bot.path=[];bot.pathAt=0;bot.pathCursor=0;bot.pathBias=-(bot.pathBias||1);bot.stuckTime=0;bot.nextThink=0;}
+    }else if(hasSight&&now>bot.nextShot){
+      bot.nextShot=now+(bot.team==='blue'?520:560)+Math.random()*260;
+      const hitChance=Math.max(.24,Math.min(.72,.76-d*.012));
+      const hit=Math.random()<hitChance;
+      const missSpread=hit?0:Math.max(.7,d*.075);
+      const tracerEnd=aim.clone();
+      if(!hit){
+        tracerEnd.x+=(Math.random()-.5)*missSpread*2;
+        tracerEnd.y+=(Math.random()-.5)*missSpread*.65;
+        tracerEnd.z+=(Math.random()-.5)*missSpread*2;
+      }
+      spawnTracer(muzzle,tracerEnd,bot.team==='blue'?0x62c8ff:0xff694f);
+      playSound('gunshot_ak',.22);
+      if(hit&&target.isPlayer&&bot.team===enemyTeam)damagePlayer(GAME_DAMAGE);
+      else if(hit&&target.bot&&target.bot.alive){
+        target.bot.hp=Math.max(0,target.bot.hp-GAME_DAMAGE);
+        if(target.bot.hp<=0){
+          target.bot.alive=false;scene.remove(target.bot.root);target.bot.nextRespawn=Infinity;
+          addKillFeed(bot.team==='blue'?'СОЮЗНИК':'ПРОТИВНИК',bot.weaponName);
+        }
+      }
+    }
+  }
+  // A dead player spectates a surviving CT teammate until the round is decided.
+  if(spectatorMode){
+    if(!spectatorBot||!spectatorBot.alive)spectatorBot=bots.find(b=>b.alive&&b.team===playerTeam)||null;
+    if(spectatorBot){
+      const p=spectatorBot.root.position, a=spectatorBot.root.rotation.y;
+      camera.position.set(p.x-Math.sin(a)*3.2,2.25,p.z-Math.cos(a)*3.2);
+      camera.lookAt(p.x,1.35,p.z);
+    }
+  }
+  const alliesAlive=bots.some(b=>b.alive&&b.team===playerTeam);
+  const enemiesAlive=bots.some(b=>b.alive&&b.team===enemyTeam);
+  if(!enemiesAlive)endRound(true);
+  else if(!alliesAlive&&!playerAlive)endRound(false);
+}
+let previous=performance.now(),hudClock=0;
+function animate(now){
+  requestAnimationFrame(animate);
+  const dt=Math.min((now-previous)/1000,.04);previous=now;
+  if(pauseMenuOpen){renderer.render(scene,camera);return;}
+  updateOnlinePlayers(dt,now);
+  onlineStateClock+=dt;
+  if(onlineStateClock>=.08){
+    onlineStateClock=0;
+    if(matchActive&&!matchEnded&&playerAlive&&!aimLabActive){
+      window.fableOnlineSend?.({type:'state',x:camera.position.x,y:camera.position.y,z:camera.position.z,yaw:camera.rotation.y,pitch:camera.rotation.x,moving:move.forward||move.back||move.left||move.right,eyeHeight:move.crouch?1.12:1.7,crouching:move.crouch,grounded,weapon,health,armor,ammo,reserve,alive:playerAlive});
+    }
+  }
+  if(matchActive&&roundFreezeSeconds>0){
+    roundFreezeSeconds=Math.max(0,roundFreezeSeconds-dt);
+    buySeconds=Math.max(0,buySeconds-dt);
+    if(buyMenuOpen)$('#buyTimer').textContent=formatTime(buySeconds);
+    if(roundFreezeSeconds===0){notify('БОЙ НАЧАЛСЯ');}
+  }else if(matchActive&&buySeconds>0){buySeconds=Math.max(0,buySeconds-dt);if(buyMenuOpen)$('#buyTimer').textContent=formatTime(buySeconds);}
+  if(matchActive&&buySeconds<=0&&buyMenuOpen){closeBuyMenu();notify('ВРЕМЯ ПОКУПКИ ЗАКОНЧИЛОСЬ');}
+  if(aimLabActive&&matchActive&&!matchEnded)updateAimLabTargets(now);
+  if(!spawnEditorActive&&(controls.isLocked||touchControlsActive)&&matchActive&&!matchEnded&&roundFreezeSeconds<=0){
+    const forward=Number(move.forward)-Number(move.back),side=Number(move.right)-Number(move.left);
+    const movingInput=forward!==0||side!==0;
+    const targetMoveBlend=playerAlive&&movingInput?1:0;
+    playerMoveBlend+=(targetMoveBlend-playerMoveBlend)*Math.min(1,dt*(targetMoveBlend?10:7));
+    const speed=(move.crouch?3.1:(move.shift?7.8:5.2))*dt;
+    const len=Math.hypot(forward,side)||1;
+    if(playerAlive){
+      const oldX=camera.position.x,oldZ=camera.position.z;
+      const moving=movingInput;
+      setLoop('footsteps',moving,.32);
+      if(forward)controls.moveForward(forward/len*speed);
+      if(side)controls.moveRight(side/len*speed);
+      if(collides(camera.position.x,oldZ))camera.position.x=oldX;
+      if(collides(camera.position.x,camera.position.z))camera.position.z=oldZ;
+      velocityY-=16*dt;camera.position.y+=velocityY*dt;
+      const floorEye=((selectedMap==='custom'||selectedMap==='dust2')||selectedMap==='dust2'?customMapGroundY(camera.position.x,camera.position.z):0)+(move.crouch?1.12:1.7);
+      if(camera.position.y<floorEye){camera.position.y=floorEye;velocityY=0;grounded=true;}
+      if(grounded)camera.position.y+=(floorEye-camera.position.y)*Math.min(1,dt*16);
+      if(grounded&&moving)playerWalkPhase+=dt*(move.shift?13:move.crouch?6:9);
+      playerStrafeLean+=(side*.035-playerStrafeLean)*Math.min(1,dt*8);
+    }
+    if((mouseFireHeld||touchFireHeld)&&playerAlive)shoot();
+    if(!playerAlive||(!forward&&!side))setLoop('footsteps',false);
+    if(!aimLabActive)updateBots(dt,now);matchSeconds-=dt;
+    if(matchSeconds<=0){if(aimLabActive){matchSeconds=3600;}else if(isOnlineMatch){if(window.fableOnlineIsHost&&!onlineTimeoutSent){onlineTimeoutSent=true;window.fableOnlineSend?.({type:'round_timeout'});}}else endRound(bots.filter(b=>b.alive&&b.team===playerTeam).length+(playerAlive?1:0)>bots.filter(b=>b.alive&&b.team===enemyTeam).length);}
+    // Weapon sway is cosmetic; the camera is never rotated by the firing animation.
+    recoilKick=Math.max(0,recoilKick-dt*(weapon===1?1.15:1.7));
+    recoilSide*=Math.max(0,1-dt*9);recoilRoll*=Math.max(0,1-dt*10);
+    cameraRecoil=Math.max(0,cameraRecoil-dt*.055);shotBloom=Math.max(0,shotBloom-dt*.012);
+    const recoilDelta=cameraRecoil-appliedCameraRecoil;
+    camera.rotation.x=clamp(camera.rotation.x+recoilDelta,-1.35,1.35);appliedCameraRecoil=cameraRecoil;
+    const walkWave=Math.sin(playerWalkPhase),walkDouble=Math.sin(playerWalkPhase*2);
+    const moveBob=playerMoveBlend*(move.crouch ? .012 : .026);
+    const jumpOffset=grounded?0:clamp((camera.position.y-(move.crouch?1.12:1.7))*.035,-.035,.045);
+    gun.position.y=-.12+walkDouble*moveBob*.55+Math.sin(now*.004)*.002-recoilKick*.62-jumpOffset;
+    gun.position.z=recoilKick*.9+Math.abs(walkWave)*playerMoveBlend*.025;
+    gun.position.x=.1+walkWave*moveBob*.45+recoilSide;
+    gun.rotation.x=-recoilKick*1.35+walkDouble*playerMoveBlend*.018;
+    gun.rotation.y=walkWave*playerMoveBlend*.018;
+    gun.rotation.z=recoilRoll-playerStrafeLean*.42+walkWave*playerMoveBlend*.012;
+    arms.position.set(playerStrafeLean*.18,move.crouch?-.10:0,Math.abs(walkWave)*playerMoveBlend*.018);
+    arms.rotation.set(walkDouble*playerMoveBlend*.012,-playerStrafeLean*.18,playerStrafeLean*.65+walkWave*playerMoveBlend*.012);
+    if(inspectTimer>0){
+      inspectTimer=Math.max(0,inspectTimer-dt);
+      const p=1-inspectTimer/1.15;
+      const wave=Math.sin(Math.PI*p);
+      if(weapon===3){
+        knife.rotation.y=wave*.72;
+        knife.rotation.x=-wave*.38;
+        knife.position.y=wave*.12;
+      }else{
+        gun.rotation.y=wave*.62;
+        gun.rotation.x+=wave*.18;
+        gun.rotation.z+=wave*.12;
+        gun.position.x+=wave*.22;
+        gun.position.y+=wave*.10;
+        gun.position.z-=wave*.18;
+      }
+    }else{
+      knife.rotation.set(0,0,0);
+      knife.position.y=0;
+      gun.rotation.y=0;
+    }
+    hudClock+=dt;if(hudClock>.25){hudClock=0;$('#timer').textContent=formatTime(matchSeconds);}
+  }
+  renderer.render(scene,camera);
+}
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();if(renderer.domElement.parentElement===menuCharacterStage)sizeMenuCharacterView();else{renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio||1,touchControlsActive?1:1.25));}});
+hudUpdate();requestAnimationFrame(animate);
+
+
+function purchaseItem(item){
+  if(!buyMenuOpen||!matchActive||item.disabled||buySeconds<=0){
+    $('#buyMessage').textContent='Покупка сейчас недоступна';return;
+  }
+  if(money<item.price){
+    $('#buyMessage').textContent='Не хватает $'+(item.price-money)+' для покупки';return;
+  }
+  if(item.action==='armor'){armor=100;hasHelmet=false;}
+  else if(item.action==='helmet'){armor=100;hasHelmet=true;}
+  else if(item.action==='ak'){
+    ownedWeapons.add(1);persistOwnedWeapons();ammoPools[1]={ammo:30,reserve:90};setWeapon(1);
+  }
+  else if(item.action==='usp'){
+    ownedWeapons.add(2);persistOwnedWeapons();ammoPools[2]={ammo:12,reserve:36};setWeapon(2);
+  }
+  else if(item.action.startsWith('weapon_')){
+    const id=Number(item.action.slice(7)),def=weaponDefs[id];
+    if(!def){ $('#buyMessage').textContent='Оружие пока недоступно';return; }
+    ownedWeapons.add(id);persistOwnedWeapons();ammoPools[id]={ammo:def.mag,reserve:def.reserve};setWeapon(id);
+  }
+  else if(item.action==='ammo'){
+    const pool=ammoPools[weapon],def=weaponDefs[weapon];
+    if(!pool||!def||weapon===3){$('#buyMessage').textContent='Для этого предмета нет боезапаса';return;}
+    if(pool.reserve>=def.reserve){$('#buyMessage').textContent='Запас патронов уже полный';return;}
+    pool.reserve=def.reserve;reserve=pool.reserve;ammo=pool.ammo;
+  }
+  else if(item.action==='medkit'){if(health>=100){$('#buyMessage').textContent='Здоровье уже полное';return;}health=Math.min(100,health+50);}
+  else {$('#buyMessage').textContent='Этот предмет пока не добавлен в игру';return;}
+  money-=item.price;playSound('weapon_buy',.65);
+  $('#buyMessage').textContent='КУПЛЕНО: '+item.name;
+  hudUpdate();renderBuyMenu();
+}
+function openBuyMenu(){
+  if(!matchActive||matchEnded||buySeconds<=0||!playerAlive||buyMenuOpen)return;
+  buyMenuOpen=true;buyMenu.classList.add('open');buyMenu.setAttribute('aria-hidden','false');
+  renderBuyMenu();controls.unlock();menu.style.display='none';hud.style.display='block';
+}
+function closeBuyMenu(){
+  if(!buyMenuOpen)return;
+  buyMenuOpen=false;buyMenu.classList.remove('open');buyMenu.setAttribute('aria-hidden','true');
+  if(matchActive&&!matchEnded&&playerAlive)controls.lock();
+}
+document.querySelector('#buyClose').addEventListener('click',closeBuyMenu);
+document.querySelector('#buyShortcut').addEventListener('click',openBuyMenu);
+document.addEventListener('click',event=>{if(event.target.closest('button'))playSound('menu_click',.3);});
+document.querySelectorAll('.buy-tabs button').forEach(button=>button.addEventListener('click',()=>{
+  buyTab=button.dataset.tab;document.querySelectorAll('.buy-tabs button').forEach(b=>b.classList.toggle('active',b===button));selectedBuyItem=null;renderBuyMenu();
+}));
+document.querySelector('#buyPurchase').addEventListener('click',()=>{if(selectedBuyItem)purchaseItem(selectedBuyItem);});
++reward);}
+  hudUpdate();playSound('round_lose',.65);notify(data.winner?(data.winner===(playerTeam==='blue'?'CT':'T')?'РАУНД ЗА ВАМИ':'РАУНД ЗА ПРОТИВНИКОМ'):'НИЧЬЯ В РАУНДЕ');
+  if(roundsBlue>=13||roundsRed>=13){endMatch(playerTeam==='blue'?roundsBlue>roundsRed:roundsRed>roundsBlue);return;}
+  if(window.fableOnlineIsHost)setTimeout(()=>window.fableOnlineSend?.({type:'next_round'}),2300);
+}
+function onlineApplyRoundStart(data){
+  if(!isOnlineMatch)return;
+  roundNumber=Number(data.round)||roundNumber+1;roundsBlue=Number(data.score?.CT)||0;roundsRed=Number(data.score?.T)||0;
+  health=100;armor=0;buySeconds=15;roundFreezeSeconds=6;matchSeconds=100;playerAlive=true;spectatorMode=false;spectatorBot=null;onlineTimeoutSent=false;
+  resetRoundAmmo();setWeapon(weapon);gun.visible=weapon!==3;arms.visible=true;knife.visible=weapon===3;
+  const p=assignRoundSpawns();camera.position.set(p[0],1.7,p[1]);playerInvulnerableUntil=performance.now()+1800;matchActive=true;matchEnded=false;hudUpdate();enterGameplay();notify('РАУНД '+roundNumber+' · ЗАКУПКА');
+}
+window.rebornOnlineRoundEnd=onlineApplyRoundEnd;window.rebornOnlineRoundStart=onlineApplyRoundStart;
+function endRound(won){
+  if(isOnlineMatch||!matchActive||matchEnded)return;matchActive=false;
+  if(won){if(playerTeam==='blue')roundsBlue++;else roundsRed++;}else{if(playerTeam==='blue')roundsRed++;else roundsBlue++;}
+  if(won)lossStreak=0;else lossStreak=Math.min(4,lossStreak+1);
+  const roundReward=won?2300:[1400,1900,2400,2900,3400][lossStreak-1];addMoney(roundReward);
+  hudUpdate();playSound(won?'round_win':'round_lose',.8);notify((won?'РАУНД ЗА ВАМИ':'РАУНД ЗА ПРОТИВНИКОМ')+' · +$'+roundReward);
+  if(roundsBlue>=13||roundsRed>=13){endMatch(playerTeam==='blue'?roundsBlue>roundsRed:roundsRed>roundsBlue);return;}
+  roundNumber++;setTimeout(()=>{if(matchEnded)return;health=100;armor=0;buySeconds=15;roundFreezeSeconds=6;resetRoundAmmo();setWeapon(weapon);playerAlive=true;spectatorMode=false;spectatorBot=null;gun.visible=weapon!==3;arms.visible=true;knife.visible=weapon===3;kills=0;matchSeconds=100;const p=assignRoundSpawns();camera.position.set(p[0],1.7,p[1]);playerInvulnerableUntil=performance.now()+1800;matchActive=true;hudUpdate();enterGameplay();notify('ЗАКУПКА · СТАРТ ЧЕРЕЗ 6 СЕКУНД');},2200);
+}
+function endMatch(won){
+  if(matchEnded)return;matchEnded=true;matchActive=false;clearAimLabPanel();playSound(won?'round_win':'round_lose',.9);notify(won?'ПОБЕДА В МАТЧЕ':'ПОРАЖЕНИЕ');
+  setTimeout(()=>{controls.unlock();setLoop('menu_music',true,.35);menu.style.display='grid';$('#menuTitle').textContent=won?'ПОБЕДА':'МАТЧ ОКОНЧЕН';$('#menuText').textContent='Результат: '+kills+' фрагов · '+deaths+' смертей. Нажми, чтобы сыграть ещё раз.';},1200);
+}
+function openExitConfirm(){
+  if(!matchActive||matchEnded||exitConfirmOpen)return;
+  exitConfirmOpen=true;pauseMenuOpen=true;mouseFireHeld=false;touchFireHeld=false;
+  move.forward=move.back=move.left=move.right=move.shift=move.crouch=false;
+  const dialog=$('#exitConfirm');dialog.classList.add('visible');dialog.setAttribute('aria-hidden','false');
+  if(controls.isLocked)controls.unlock();
+}
+function closeExitConfirm(){
+  if(!exitConfirmOpen)return;
+  exitConfirmOpen=false;pauseMenuOpen=false;
+  const dialog=$('#exitConfirm');dialog.classList.remove('visible');dialog.setAttribute('aria-hidden','true');
+  if(matchActive&&!matchEnded&&playerAlive)enterGameplay();
+}
+function confirmExitMatch(){
+  exitConfirmOpen=false;pauseMenuOpen=false;matchActive=false;matchEnded=true;clearAimLabPanel();buyMenuOpen=false;
+  $('#exitConfirm').classList.remove('visible');$('#exitConfirm').setAttribute('aria-hidden','true');
+  $('#buyMenu').classList.remove('open');$('#buyMenu').setAttribute('aria-hidden','true');
+  controls.unlock();setLoop('menu_music',true,.35);hud.style.display='none';menu.style.display='grid';
+  $('#menuTitle').innerHTML='МАТЧ <em>ЗАВЕРШЁН</em>';
+  $('#menuText').textContent='Ты покинул матч. Нажми «Играть», чтобы начать новый.';
+  
+}
+$('#exitContinue').addEventListener('click',closeExitConfirm);
+$('#exitLeave').addEventListener('click',confirmExitMatch);
+$('#pauseSettings').addEventListener('click',()=>{
+  const modal=$('#settingsModal');
+  modal.classList.add('visible');modal.setAttribute('aria-hidden','false');
+});
+
+controls.addEventListener('lock',()=>{setLoop('menu_music',false);menu.style.display='none';hud.style.display='block';});
+controls.addEventListener('unlock',()=>{setLoop('footsteps',false);if(buyMenuOpen||exitConfirmOpen)return;if(!matchEnded&&!matchActive){leaveGameplayTouchUI();setLoop('menu_music',true,.35);menu.style.display='grid';hud.style.display='none';}});
+addEventListener('keydown',e=>{
+  if(e.code==='F6'){if(!e.repeat)toggleSpawnEditor();return;}
+  if(spawnEditorActive)return;
+  if(e.code==='KeyW')move.forward=true;if(e.code==='KeyS')move.back=true;
+  if(e.code==='KeyA')move.left=true;if(e.code==='KeyD')move.right=true;
+  if(e.code==='ShiftLeft'||e.code==='ShiftRight')move.shift=true;
+  if(e.code==='KeyC')move.crouch=true;
+  if(e.code==='Space'&&grounded&&controls.isLocked&&roundFreezeSeconds<=0){playSound('jump',.55);velocityY=6.2;grounded=false;}
+  if(e.code==='KeyB'){if(buyMenuOpen)closeBuyMenu();else openBuyMenu();return;}
+  if(e.code==='Escape'&&buyMenuOpen){e.preventDefault();closeBuyMenu();return;}
+  if(e.code==='Escape'&&matchActive&&!matchEnded){e.preventDefault();e.stopImmediatePropagation();openExitConfirm();return;}
+  if(e.code==='KeyR')reload();
+  if(e.code==='KeyF'&&controls.isLocked&&matchActive&&playerAlive&&!buyMenuOpen&&inspectTimer<=0)inspectTimer=1.15;
+  if(e.code==='Digit1')setWeapon(1);
+  if(e.code==='Digit2')setWeapon(2);if(e.code==='Digit3')setWeapon(3);
+  if(e.code==='Digit4')setWeapon(4);if(e.code==='Digit5')setWeapon(5);
+  if(e.code==='Digit6')setWeapon(6);if(e.code==='Digit7')setWeapon(7);if(e.code==='Digit8')setWeapon(8);
+  if(e.code==='Digit9')setWeapon(9);if(e.code==='Digit0')setWeapon(10);
+});
+addEventListener('keyup',e=>{
+  if(e.code==='KeyW')move.forward=false;if(e.code==='KeyS')move.back=false;
+  if(e.code==='KeyA')move.left=false;if(e.code==='KeyD')move.right=false;
+  if(e.code==='ShiftLeft'||e.code==='ShiftRight')move.shift=false;
+  if(e.code==='KeyC')move.crouch=false;
+});
+addEventListener('mousedown',e=>{
+  if(e.button===2){if(weapon===8)setAwpScope(true);return;}
+  if(e.button!==0)return;
+  mouseFireHeld=true;
+  shoot();
+});
+addEventListener('mouseup',e=>{if(e.button===0)mouseFireHeld=false;if(e.button===2)setAwpScope(false);});
+addEventListener('blur',()=>{mouseFireHeld=false;});
+document.addEventListener('pointerlockchange',()=>{if(!controls.isLocked)mouseFireHeld=false;});
+function updateBots(dt,now){
+  if(roundFreezeSeconds>0)return;
+  const living=bots.filter(b=>b.alive);
+  // Solid body separation: resolve overlap several times before AI movement.
+  const bodyGap=1.02;
+  for(let pass=0;pass<3;pass++){
+    for(let i=0;i<living.length;i++)for(let j=i+1;j<living.length;j++){
+      const a=living[i].root.position,b=living[j].root.position;
+      let dx=b.x-a.x,dz=b.z-a.z,d=Math.hypot(dx,dz);
+      if(d>=bodyGap)continue;
+      if(d<.001){dx=(i%2?1:-1);dz=(j%2?1:-1);d=Math.hypot(dx,dz);}
+      const overlap=bodyGap-d,ux=dx/d,uz=dz/d;
+      const ax=a.x-ux*overlap*.5,az=a.z-uz*overlap*.5;
+      const bx=b.x+ux*overlap*.5,bz=b.z+uz*overlap*.5;
+      const canA=!collides(ax,az,.42),canB=!collides(bx,bz,.42);
+      if(canA&&canB){a.x=ax;a.z=az;b.x=bx;b.z=bz;}
+      else if(canA){a.x-=ux*overlap;a.z-=uz*overlap;}
+      else if(canB){b.x+=ux*overlap;b.z+=uz*overlap;}
+    }
+  }
+  for(const bot of bots){
+    if(!bot.alive)continue;
+    const pos=bot.root.position;
+    let target=null,dist=Infinity;
+    if(bot.team!==playerTeam){
+      if(playerAlive){
+        target={position:camera.position,isPlayer:true};
+        dist=Math.hypot(camera.position.x-pos.x,camera.position.z-pos.z);
+      }
+      for(const ally of living){
+        if(!ally.alive||ally.team!==playerTeam)continue;
+        const d=Math.hypot(ally.root.position.x-pos.x,ally.root.position.z-pos.z);
+        if(d<dist){dist=d;target={position:ally.root.position,bot:ally};}
+      }
+    }else{
+      // CT teammates hunt only red-team bots; never treat the player as an enemy or follow target.
+      for(const enemy of living){
+        if(enemy===bot||!enemy.alive||enemy.team===bot.team)continue;
+        const d=Math.hypot(enemy.root.position.x-pos.x,enemy.root.position.z-pos.z);
+        if(d<dist){dist=d;target={position:enemy.root.position,bot:enemy};}
+      }
+    }
+    // Цель каждый кадр выбирается по ближайшему противнику; фиксированных маршрутных точек нет.
+    bot.phase+=dt*7;
+    const combatRange=40;
+    const movingBot=dist>combatRange;
+    if(bot.mixer){bot.mixer.update(dt);setTeamCharacterAnimation(bot,movingBot?'run':'idle');}
+    const stride=movingBot?Math.sin(bot.phase)*.52:0;
+    bot.legs[0].rotation.x=stride;bot.legs[1].rotation.x=-stride;
+    bot.feet[0].rotation.x=-stride*.42;bot.feet[1].rotation.x=stride*.42;
+    bot.arms[0].rotation.x=-stride*.48;bot.arms[1].rotation.x=stride*.48;
+    bot.torso.position.y=1.28+(movingBot?Math.abs(Math.sin(bot.phase*2))*.035:0);
+    bot.chest.position.y=1.42+(movingBot?Math.abs(Math.sin(bot.phase*2))*.035:0);
+    bot.head.position.y=1.88+(movingBot?Math.abs(Math.sin(bot.phase*2))*.035:0);
+    if(!target)continue;
+    const dx=target.position.x-pos.x,dz=target.position.z-pos.z,d=Math.hypot(dx,dz);
+    // Rebuild a compact grid route when needed; target motion alone does not force a full search every frame.
+    if(now>bot.pathAt||!bot.path.length||!bot.pathTarget||Math.hypot(target.position.x-bot.pathTarget.x,target.position.z-bot.pathTarget.z)>2.2){
+      bot.path=findBotPath(pos.x,pos.z,target.position.x,target.position.z);
+      bot.pathTarget={x:target.position.x,z:target.position.z};bot.pathCursor=0;bot.pathAt=now+620+(bot.index%4)*75;
+    }
+    while(bot.pathCursor<bot.path.length&&Math.hypot(bot.path[bot.pathCursor].x-pos.x,bot.path[bot.pathCursor].z-pos.z)<1.05)bot.pathCursor++;
+    const waypoint=bot.path[bot.pathCursor]||target.position;
+    const moveDx=waypoint.x-pos.x,moveDz=waypoint.z-pos.z;
+    bot.root.rotation.y=Math.atan2(dx,dz);
+    const muzzle=pos.clone().add(new THREE.Vector3(Math.sin(bot.root.rotation.y)*.48,1.55,Math.cos(bot.root.rotation.y)*.48));
+    const aim=target.position.clone?target.position.clone():new THREE.Vector3(target.position.x,1.25,target.position.z);
+    aim.y=target.isPlayer?camera.position.y:1.25;
+    const hasSight=clearShot(muzzle,aim);
+    if(d>combatRange||!hasSight){
+      const waypointDistance=Math.hypot(moveDx,moveDz);
+      const step=Math.min(4.6*dt,Math.max(.12,waypointDistance-.48));
+      const baseAngle=Math.atan2(moveDx,moveDz);
+      if(now>(bot.nextThink||0)){
+        bot.nextThink=now+850+Math.random()*900;
+        bot.pathBias=Math.random()<.5?-1:1;
+      }
+      // Бот сам выбирает направление обхода: проверяет несколько углов,
+      // избегает стен и союзников, но продолжает двигаться к выбранному врагу.
+      const bias=bot.pathBias||1;
+      const offsets=[0,bias*.42,-bias*.42,bias*.88,-bias*.88,bias*1.35,-bias*1.35,bias*2.05,-bias*2.05,bias*2.7,-bias*2.7,Math.PI];
+      let best=null,bestScore=Infinity;
+      for(const offset of offsets){
+        const angle=baseAngle+offset;
+        const vx=Math.sin(angle),vz=Math.cos(angle);
+        const nx=pos.x+vx*step,nz=pos.z+vz*step;
+        if(collides(nx,nz,.38))continue;
+        let crowdPenalty=0,blocked=false;
+        for(const other of living){
+          if(other===bot||!other.alive)continue;
+          const od=Math.hypot(nx-other.root.position.x,nz-other.root.position.z);
+          const current=Math.hypot(pos.x-other.root.position.x,pos.z-other.root.position.z);
+          if(od<1.02&&(current>=1.02||od<current-.005)){blocked=true;break;}
+          if(od<1.35)crowdPenalty+=(1.35-od)*1.8;
+        }
+        if(blocked)continue;
+        const remaining=Math.hypot(waypoint.x-nx,waypoint.z-nz);
+        const score=remaining+Math.abs(offset)*.38+crowdPenalty+Math.random()*.035;
+        if(score<bestScore){bestScore=score;best=[nx,nz];}
+      }
+      if(best){pos.x=best[0];pos.z=best[1];}
+      else{
+        bot.path=[];bot.pathAt=0;bot.pathBias=-(bot.pathBias||1);
+        const angle=baseAngle+(bot.pathBias||1)*Math.PI/2;
+        const nx=pos.x+Math.sin(angle)*step,nz=pos.z+Math.cos(angle)*step;
+        const teammateClear=living.every(other=>other===bot||!other.alive||Math.hypot(nx-other.root.position.x,nz-other.root.position.z)>=1.02);
+        if(!collides(nx,nz,.42)&&teammateClear)pos.set(nx,0,nz);
+      }
+      const moved=Math.hypot(pos.x-bot.lastX,pos.z-bot.lastZ);
+      if(moved<.025)bot.stuckTime=(bot.stuckTime||0)+dt;else bot.stuckTime=0;
+      bot.lastX=pos.x;bot.lastZ=pos.z;
+      if(bot.stuckTime>.72){bot.path=[];bot.pathAt=0;bot.pathCursor=0;bot.pathBias=-(bot.pathBias||1);bot.stuckTime=0;bot.nextThink=0;}
+    }else if(hasSight&&now>bot.nextShot){
+      bot.nextShot=now+(bot.team==='blue'?520:560)+Math.random()*260;
+      const hitChance=Math.max(.24,Math.min(.72,.76-d*.012));
+      const hit=Math.random()<hitChance;
+      const missSpread=hit?0:Math.max(.7,d*.075);
+      const tracerEnd=aim.clone();
+      if(!hit){
+        tracerEnd.x+=(Math.random()-.5)*missSpread*2;
+        tracerEnd.y+=(Math.random()-.5)*missSpread*.65;
+        tracerEnd.z+=(Math.random()-.5)*missSpread*2;
+      }
+      spawnTracer(muzzle,tracerEnd,bot.team==='blue'?0x62c8ff:0xff694f);
+      playSound('gunshot_ak',.22);
+      if(hit&&target.isPlayer&&bot.team===enemyTeam)damagePlayer(GAME_DAMAGE);
+      else if(hit&&target.bot&&target.bot.alive){
+        target.bot.hp=Math.max(0,target.bot.hp-GAME_DAMAGE);
+        if(target.bot.hp<=0){
+          target.bot.alive=false;scene.remove(target.bot.root);target.bot.nextRespawn=Infinity;
+          addKillFeed(bot.team==='blue'?'СОЮЗНИК':'ПРОТИВНИК',bot.weaponName);
+        }
+      }
+    }
+  }
+  // A dead player spectates a surviving CT teammate until the round is decided.
+  if(spectatorMode){
+    if(!spectatorBot||!spectatorBot.alive)spectatorBot=bots.find(b=>b.alive&&b.team===playerTeam)||null;
+    if(spectatorBot){
+      const p=spectatorBot.root.position, a=spectatorBot.root.rotation.y;
+      camera.position.set(p.x-Math.sin(a)*3.2,2.25,p.z-Math.cos(a)*3.2);
+      camera.lookAt(p.x,1.35,p.z);
+    }
+  }
+  const alliesAlive=bots.some(b=>b.alive&&b.team===playerTeam);
+  const enemiesAlive=bots.some(b=>b.alive&&b.team===enemyTeam);
+  if(!enemiesAlive)endRound(true);
+  else if(!alliesAlive&&!playerAlive)endRound(false);
+}
+let previous=performance.now(),hudClock=0;
+function animate(now){
+  requestAnimationFrame(animate);
+  const dt=Math.min((now-previous)/1000,.04);previous=now;
+  if(pauseMenuOpen){renderer.render(scene,camera);return;}
+  updateOnlinePlayers(dt,now);
+  onlineStateClock+=dt;
+  if(onlineStateClock>=.08){
+    onlineStateClock=0;
+    if(matchActive&&!matchEnded&&playerAlive&&!aimLabActive){
+      window.fableOnlineSend?.({type:'state',x:camera.position.x,y:camera.position.y,z:camera.position.z,yaw:camera.rotation.y,pitch:camera.rotation.x,moving:move.forward||move.back||move.left||move.right,eyeHeight:move.crouch?1.12:1.7,crouching:move.crouch,grounded,weapon,health,armor,ammo,reserve,alive:playerAlive});
+    }
+  }
+  if(matchActive&&roundFreezeSeconds>0){
+    roundFreezeSeconds=Math.max(0,roundFreezeSeconds-dt);
+    buySeconds=Math.max(0,buySeconds-dt);
+    if(buyMenuOpen)$('#buyTimer').textContent=formatTime(buySeconds);
+    if(roundFreezeSeconds===0){notify('БОЙ НАЧАЛСЯ');}
+  }else if(matchActive&&buySeconds>0){buySeconds=Math.max(0,buySeconds-dt);if(buyMenuOpen)$('#buyTimer').textContent=formatTime(buySeconds);}
+  if(matchActive&&buySeconds<=0&&buyMenuOpen){closeBuyMenu();notify('ВРЕМЯ ПОКУПКИ ЗАКОНЧИЛОСЬ');}
+  if(aimLabActive&&matchActive&&!matchEnded)updateAimLabTargets(now);
+  if(!spawnEditorActive&&(controls.isLocked||touchControlsActive)&&matchActive&&!matchEnded&&roundFreezeSeconds<=0){
+    const forward=Number(move.forward)-Number(move.back),side=Number(move.right)-Number(move.left);
+    const movingInput=forward!==0||side!==0;
+    const targetMoveBlend=playerAlive&&movingInput?1:0;
+    playerMoveBlend+=(targetMoveBlend-playerMoveBlend)*Math.min(1,dt*(targetMoveBlend?10:7));
+    const speed=(move.crouch?3.1:(move.shift?7.8:5.2))*dt;
+    const len=Math.hypot(forward,side)||1;
+    if(playerAlive){
+      const oldX=camera.position.x,oldZ=camera.position.z;
+      const moving=movingInput;
+      setLoop('footsteps',moving,.32);
+      if(forward)controls.moveForward(forward/len*speed);
+      if(side)controls.moveRight(side/len*speed);
+      if(collides(camera.position.x,oldZ))camera.position.x=oldX;
+      if(collides(camera.position.x,camera.position.z))camera.position.z=oldZ;
+      velocityY-=16*dt;camera.position.y+=velocityY*dt;
+      const floorEye=((selectedMap==='custom'||selectedMap==='dust2')||selectedMap==='dust2'?customMapGroundY(camera.position.x,camera.position.z):0)+(move.crouch?1.12:1.7);
+      if(camera.position.y<floorEye){camera.position.y=floorEye;velocityY=0;grounded=true;}
+      if(grounded)camera.position.y+=(floorEye-camera.position.y)*Math.min(1,dt*16);
+      if(grounded&&moving)playerWalkPhase+=dt*(move.shift?13:move.crouch?6:9);
+      playerStrafeLean+=(side*.035-playerStrafeLean)*Math.min(1,dt*8);
+    }
+    if((mouseFireHeld||touchFireHeld)&&playerAlive)shoot();
+    if(!playerAlive||(!forward&&!side))setLoop('footsteps',false);
+    if(!aimLabActive)updateBots(dt,now);matchSeconds-=dt;
+    if(matchSeconds<=0){if(aimLabActive){matchSeconds=3600;}else if(isOnlineMatch){if(window.fableOnlineIsHost&&!onlineTimeoutSent){onlineTimeoutSent=true;window.fableOnlineSend?.({type:'round_timeout'});}}else endRound(bots.filter(b=>b.alive&&b.team===playerTeam).length+(playerAlive?1:0)>bots.filter(b=>b.alive&&b.team===enemyTeam).length);}
+    // Weapon sway is cosmetic; the camera is never rotated by the firing animation.
+    recoilKick=Math.max(0,recoilKick-dt*(weapon===1?1.15:1.7));
+    recoilSide*=Math.max(0,1-dt*9);recoilRoll*=Math.max(0,1-dt*10);
+    cameraRecoil=Math.max(0,cameraRecoil-dt*.055);shotBloom=Math.max(0,shotBloom-dt*.012);
+    const recoilDelta=cameraRecoil-appliedCameraRecoil;
+    camera.rotation.x=clamp(camera.rotation.x+recoilDelta,-1.35,1.35);appliedCameraRecoil=cameraRecoil;
+    const walkWave=Math.sin(playerWalkPhase),walkDouble=Math.sin(playerWalkPhase*2);
+    const moveBob=playerMoveBlend*(move.crouch ? .012 : .026);
+    const jumpOffset=grounded?0:clamp((camera.position.y-(move.crouch?1.12:1.7))*.035,-.035,.045);
+    gun.position.y=-.12+walkDouble*moveBob*.55+Math.sin(now*.004)*.002-recoilKick*.62-jumpOffset;
+    gun.position.z=recoilKick*.9+Math.abs(walkWave)*playerMoveBlend*.025;
+    gun.position.x=.1+walkWave*moveBob*.45+recoilSide;
+    gun.rotation.x=-recoilKick*1.35+walkDouble*playerMoveBlend*.018;
+    gun.rotation.y=walkWave*playerMoveBlend*.018;
+    gun.rotation.z=recoilRoll-playerStrafeLean*.42+walkWave*playerMoveBlend*.012;
+    arms.position.set(playerStrafeLean*.18,move.crouch?-.10:0,Math.abs(walkWave)*playerMoveBlend*.018);
+    arms.rotation.set(walkDouble*playerMoveBlend*.012,-playerStrafeLean*.18,playerStrafeLean*.65+walkWave*playerMoveBlend*.012);
+    if(inspectTimer>0){
+      inspectTimer=Math.max(0,inspectTimer-dt);
+      const p=1-inspectTimer/1.15;
+      const wave=Math.sin(Math.PI*p);
+      if(weapon===3){
+        knife.rotation.y=wave*.72;
+        knife.rotation.x=-wave*.38;
+        knife.position.y=wave*.12;
+      }else{
+        gun.rotation.y=wave*.62;
+        gun.rotation.x+=wave*.18;
+        gun.rotation.z+=wave*.12;
+        gun.position.x+=wave*.22;
+        gun.position.y+=wave*.10;
+        gun.position.z-=wave*.18;
+      }
+    }else{
+      knife.rotation.set(0,0,0);
+      knife.position.y=0;
+      gun.rotation.y=0;
+    }
+    hudClock+=dt;if(hudClock>.25){hudClock=0;$('#timer').textContent=formatTime(matchSeconds);}
+  }
+  renderer.render(scene,camera);
+}
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();if(renderer.domElement.parentElement===menuCharacterStage)sizeMenuCharacterView();else{renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio||1,touchControlsActive?1:1.25));}});
+hudUpdate();requestAnimationFrame(animate);
+
+
+function purchaseItem(item){
+  if(!buyMenuOpen||!matchActive||item.disabled||buySeconds<=0){
+    $('#buyMessage').textContent='Покупка сейчас недоступна';return;
+  }
+  if(money<item.price){
+    $('#buyMessage').textContent='Не хватает $'+(item.price-money)+' для покупки';return;
+  }
+  if(item.action==='armor'){armor=100;hasHelmet=false;}
+  else if(item.action==='helmet'){armor=100;hasHelmet=true;}
+  else if(item.action==='ak'){
+    ownedWeapons.add(1);persistOwnedWeapons();ammoPools[1]={ammo:30,reserve:90};setWeapon(1);
+  }
+  else if(item.action==='usp'){
+    ownedWeapons.add(2);persistOwnedWeapons();ammoPools[2]={ammo:12,reserve:36};setWeapon(2);
+  }
+  else if(item.action.startsWith('weapon_')){
+    const id=Number(item.action.slice(7)),def=weaponDefs[id];
+    if(!def){ $('#buyMessage').textContent='Оружие пока недоступно';return; }
+    ownedWeapons.add(id);persistOwnedWeapons();ammoPools[id]={ammo:def.mag,reserve:def.reserve};setWeapon(id);
+  }
+  else if(item.action==='ammo'){
+    const pool=ammoPools[weapon],def=weaponDefs[weapon];
+    if(!pool||!def||weapon===3){$('#buyMessage').textContent='Для этого предмета нет боезапаса';return;}
+    if(pool.reserve>=def.reserve){$('#buyMessage').textContent='Запас патронов уже полный';return;}
+    pool.reserve=def.reserve;reserve=pool.reserve;ammo=pool.ammo;
+  }
+  else if(item.action==='medkit'){if(health>=100){$('#buyMessage').textContent='Здоровье уже полное';return;}health=Math.min(100,health+50);}
+  else {$('#buyMessage').textContent='Этот предмет пока не добавлен в игру';return;}
+  money-=item.price;playSound('weapon_buy',.65);
+  $('#buyMessage').textContent='КУПЛЕНО: '+item.name;
+  hudUpdate();renderBuyMenu();
+}
+function openBuyMenu(){
+  if(!matchActive||matchEnded||buySeconds<=0||!playerAlive||buyMenuOpen)return;
+  buyMenuOpen=true;buyMenu.classList.add('open');buyMenu.setAttribute('aria-hidden','false');
+  renderBuyMenu();controls.unlock();menu.style.display='none';hud.style.display='block';
+}
+function closeBuyMenu(){
+  if(!buyMenuOpen)return;
+  buyMenuOpen=false;buyMenu.classList.remove('open');buyMenu.setAttribute('aria-hidden','true');
+  if(matchActive&&!matchEnded&&playerAlive)controls.lock();
+}
+document.querySelector('#buyClose').addEventListener('click',closeBuyMenu);
+document.querySelector('#buyShortcut').addEventListener('click',openBuyMenu);
+document.addEventListener('click',event=>{if(event.target.closest('button'))playSound('menu_click',.3);});
+document.querySelectorAll('.buy-tabs button').forEach(button=>button.addEventListener('click',()=>{
+  buyTab=button.dataset.tab;document.querySelectorAll('.buy-tabs button').forEach(b=>b.classList.toggle('active',b===button));selectedBuyItem=null;renderBuyMenu();
+}));
+document.querySelector('#buyPurchase').addEventListener('click',()=>{if(selectedBuyItem)purchaseItem(selectedBuyItem);});
++(base+ctBonus));}
+function applyBombReward(kind){const amount=kind==='plant'||kind==='defuse'?300:0;if(amount){addMoney(amount);hudUpdate();notify((kind==='plant'?'УСТАНОВКА БОМБЫ':'РАЗМИНИРОВАНИЕ')+' · +
+let velocityY=0, grounded=true, lastShot=0, playerInvulnerableUntil=0;
+let playerMoveBlend=0,playerWalkPhase=0,playerStrafeLean=0;
+let playerAlive=true, spectatorMode=false, spectatorBot=null;
+const move={forward:false,back:false,left:false,right:false,shift:false,crouch:false};
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+let toastTimer=0;
+function notify(s){toast.textContent=s;clearTimeout(toastTimer);toastTimer=setTimeout(()=>toast.textContent='',1800);}
+function addKillFeed(killerName,weaponName){const feed=$('#killFeed');if(!feed)return;const row=document.createElement('div');row.className='kill-row';const killer=document.createElement('b');killer.textContent=killerName;const icon=document.createElement('span');icon.className='kill-weapon';icon.textContent=weaponName==='USP-S'?'◆':'▰';const victim=document.createElement('span');victim.textContent='БОТ';row.append(killer,icon,victim);feed.prepend(row);while(feed.children.length>5)feed.lastElementChild.remove();setTimeout(()=>{row.classList.add('fade');setTimeout(()=>row.remove(),500);},5000);}
+function hudUpdate(){
+  $('#health').textContent=Math.round(health); $('#armor').textContent=Math.round(armor); $('#kills').textContent=aimLabActive?aimLabHits:kills; $('#deaths').textContent=aimLabActive?Math.max(0,aimLabShots-aimLabHits):deaths;
+  $('#ammo').textContent=aimLabActive?'∞':weapon===3?'∞':ammo+' / '+reserve;
+  $('#weaponName').textContent=weaponDefs[weapon].name;
+  $('#timer').textContent=formatTime(matchSeconds);
+  $('#score').textContent=aimLabActive?'AIM LAB':roundsBlue+' : '+roundsRed;$('#round').textContent=aimLabActive?'ТРЕНИРОВКА': 'РАУНД '+roundNumber+' / 24';
+}
+function formatTime(s){const n=Math.max(0,Math.ceil(s));return String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0');}
+const buyItems={
+ gear:[{name:'Бронежилет',price:650,icon:'▰',action:'armor'},{name:'Бронежилет + шлем',price:1000,icon:'⬟',action:'helmet'},{name:'Аптечка',price:500,icon:'+',action:'medkit'}],
+ pistols:[{name:'USP-S',price:200,icon:'◀',action:'usp'},{name:'Glock-18',price:200,icon:'◀',action:'weapon_4'},{name:'Desert Eagle',price:700,icon:'◀',action:'weapon_5'},{name:'Боезапас',price:150,icon:'▤',action:'ammo'}],
+ smg:[{name:'UMP-45',price:1200,icon:'▰',action:'weapon_6'},{name:'MP7',price:1500,icon:'▰',action:'weapon_9'},{name:'P90',price:2350,icon:'▰',action:'weapon_10'}],
+ rifles:[{name:'AK-47',price:2700,icon:'━',action:'ak'},{name:'M4A1-S',price:2900,icon:'━',action:'weapon_7'},{name:'AWP',price:4750,icon:'━',action:'weapon_8'}],
+ grenades:[{name:'Светошумовая граната',price:200,icon:'●',disabled:true},{name:'Дымовая граната',price:300,icon:'●',disabled:true},{name:'Осколочная граната',price:300,icon:'●',disabled:true}]
+};
+const buyMenu=document.querySelector('#buyMenu'),buyGrid=document.querySelector('#buyGrid');
+let buyTab='pistols';
+const shopShapes={
+  'AK-47':'<path d="M12 30h18l7-5h35l9 5h20v7H79l-9 5H42l-8-5H12z"/><path d="M45 42l8 0 4 17-8 0zM75 26l18-3 3 4-17 4z"/>',
+  'M4A1-S':'<path d="M10 31h22l8-5h35l8 5h18v7H79l-7 5H42l-8-5H10z"/><path d="M44 42h9l3 15h-9zM83 28h19v5H83z"/>',
+  'AWP':'<path d="M7 31h25l8-5h43l8 5h13v6H88l-8 5H42l-8-5H7z"/><path d="M45 42h8l4 14h-9zM48 22h28v5H48z"/>',
+  'UMP-45':'<path d="M15 30h18l7-5h28l8 5h18v8H77l-7 5H41l-8-5H15z"/><path d="M45 42h9l3 14h-9z"/>',
+  'MP7':'<path d="M17 29h20l6-5h27l8 5h15v8H77l-7 5H43l-7-5H17z"/><path d="M47 42h8l3 13h-9z"/>',
+  'P90':'<path d="M15 26h70l8 7-8 11H25l-10-7z"/><path d="M45 43h10l4 13H48z"/>',
+  'USP-S':'<path d="M27 29h34l8 4h13v7H69l-8 4H36l-9-5z"/><path d="M40 43h12l3 16H43zM80 31h18v6H80z"/>',
+  'Glock-18':'<path d="M28 29h38l8 5h12v7H71l-8 4H37l-9-5z"/><path d="M41 43h12l3 15H44z"/>',
+  'Desert Eagle':'<path d="M24 27h48l10 7h12v8H76l-8 4H34l-10-6z"/><path d="M42 44h13l4 15H45z"/>'
+};
+let selectedBuyItem=null;
+const buyDescriptions={
+  'USP-S':'Точный стартовый пистолет с глушителем. Подходит для аккуратной стрельбы.','Боезапас':'Пополняет запас патронов для выбранного оружия.','Аптечка':'Восстанавливает здоровье, но не выше 100.',
+  'AK-47':'Мощная автоматическая винтовка. Основное оружие стороны Т.',
+  'Бронежилет':'Защита корпуса от входящего урона.',
+  'Бронежилет + шлем':'Полный комплект защиты головы и корпуса.',
+  'Glock-18':'Стартовый пистолет стороны Т.',
+  'M4A1-S':'Винтовка стороны КТ с глушителем.',
+  'Desert Eagle':'Тяжёлый пистолет с высоким уроном.',
+  'AWP':'Снайперская винтовка для дальних дистанций.'
+};
+function updateBuyPreview(item){
+  selectedBuyItem=item;
+  const shape=shopShapes[item?.name]||'<circle cx="60" cy="36" r="13"/>';
+  $('#buyPreviewSvg').innerHTML='<svg viewBox="0 0 120 70" role="img" aria-label="Изображение '+(item?.name||'предмета')+'"><g fill="currentColor" stroke="#101719" stroke-width="1.5" stroke-linejoin="round">'+shape+'</g></svg>';
+  $('#buyPreviewName').textContent=item?.name||'ВЫБЕРИ ПРЕДМЕТ';
+  $('#buyPreviewCategory').textContent=buyTab==='gear'?'СНАРЯЖЕНИЕ':buyTab==='pistols'?'ПИСТОЛЕТ':buyTab==='rifles'?'ВИНТОВКА':buyTab==='smg'?'ПИСТОЛЕТ-ПУЛЕМЁТ':'ГРАНАТА';
+  $('#buyPreviewType').textContent=item?.disabled?'СКОРО В ИГРЕ':item?.action?'ДОСТУПНО ДЛЯ ПОКУПКИ':'ПРЕДМЕТ';
+  $('#buyPreviewDesc').textContent=buyDescriptions[item?.name]||'Предмет экипировки для матча.';
+  $('#buyPreviewPrice').textContent='$'+(item?.price??0);
+  const stats={
+    'AK-47':['34','30 / 90','ДАЛЬНЯЯ'],'USP-S':['42','12 / 36','СРЕДНЯЯ'],
+    'Glock-18':['25','20 / 120','СРЕДНЯЯ'],'Desert Eagle':['62','7 / 35','ДАЛЬНЯЯ'],
+    'UMP-45':['29','25 / 100','СРЕДНЯЯ'],'MP7':['27','30 / 120','СРЕДНЯЯ'],
+    'P90':['24','50 / 100','СРЕДНЯЯ'],'M4A1-S':['31','25 / 75','ДАЛЬНЯЯ'],
+    'AWP':['90','5 / 30','ДАЛЬНЯЯ'],'Боезапас':['—','ПОПОЛНЕНИЕ','—'],'Аптечка':['+50','—','—']
+  };
+  const stat=stats[item?.name]||['—','—','—'];
+  $('#buyStatDamage').textContent=stat[0];$('#buyStatAmmo').textContent=stat[1];$('#buyStatRange').textContent=stat[2];
+  const purchase=$('#buyPurchase');
+  const activeDef=weaponDefs[weapon];
+  const alreadyFull=(item?.action==='ammo'&&!!ammoPools[weapon]&&!!activeDef&&ammoPools[weapon].reserve>=activeDef.reserve)||(item?.action==='medkit'&&health>=100);
+  purchase.disabled=!item||!!item.disabled||!item.action||money<item.price||buySeconds<=0||alreadyFull;
+  purchase.innerHTML=purchase.disabled?'НЕДОСТУПНО <span>—</span>':'КУПИТЬ <span>↗</span>';
+  document.querySelectorAll('.buy-card').forEach(card=>card.classList.toggle('selected',Number(card.dataset.index)===((buyItems[buyTab]||[]).indexOf(item))));
+}
+function renderBuyMenu(){
+  $('#buyMoney').textContent='$'+money;
+  $('#buyTimer').textContent=formatTime(buySeconds);
+  $('#buyTeamLabel').textContent='СТОРОНА · '+(playerTeam==='blue'?'КТ':'Т');
+  buyGrid.innerHTML='';
+  const items=buyItems[buyTab]||[];
+  items.forEach((item,index)=>{
+    const card=document.createElement('button');
+    const unaffordable=money<item.price;
+    card.className='buy-card';
+    card.dataset.index=String(index);
+    card.disabled=false;
+    card.classList.toggle('coming-soon',!!item.disabled);
+    card.classList.toggle('unaffordable',!item.disabled&&unaffordable);
+    card.setAttribute('aria-label',item.name+' — $'+item.price);
+    const shape=shopShapes[item.name]||'<circle cx="60" cy="36" r="13"/>';
+    card.innerHTML='<span class="slot">'+String(index+1).padStart(2,'0')+'</span><span class="item-name"></span><span class="shop-preview"><svg viewBox="0 0 120 70" role="img" aria-label="Миниатюра"><g fill="currentColor" stroke="#111820" stroke-width="1.5" stroke-linejoin="round">'+shape+'</g></svg></span><span class="price"></span>';
+    card.querySelector('.item-name').textContent=item.name;
+    card.querySelector('.price').textContent='$'+item.price+(unaffordable?' · НЕ ХВАТАЕТ':'');
+    card.addEventListener('click',()=>updateBuyPreview(item));
+    buyGrid.appendChild(card);
+  });
+  const current=items.includes(selectedBuyItem)?selectedBuyItem:(items.find(item=>!item.disabled&&item.action)||items[0]);
+  updateBuyPreview(current||null);
+}
+function saveActiveWeaponAmmo(){
+  if(weapon===3)return;
+  if(!ammoPools[weapon])ammoPools[weapon]={ammo:ammo,reserve:reserve};
+  ammoPools[weapon].ammo=ammo;
+  ammoPools[weapon].reserve=reserve;
+}
+function syncWeaponModels(){
+  akModel.visible=weapon===1;
+  uspModel.visible=weapon===2;
+  for(const [id,model] of Object.entries(extraWeaponModels))model.visible=weapon===Number(id);
+  gun.visible=playerAlive&&weapon!==3;
+  arms.visible=playerAlive;
+  knife.visible=playerAlive&&weapon===3;
+}
+function setWeapon(n){
+  n=Number(n);
+  if(!weaponDefs[n])return;
+  // Switching slots never removes a purchased weapon or grants ownership.
+  if(!aimLabActive&&n!==3&&!ownedWeapons.has(n)){
+    notify('СНАЧАЛА КУПИ ОРУЖИЕ В МАГАЗИНЕ · B');
+    return;
+  }
+  if(weapon!==n&&matchActive)playSound(n===2?'draw_usp':'weapon_switch',.45);
+  saveActiveWeaponAmmo();
+  weapon=n;reloading=false;reloadToken++;if(n!==8)setAwpScope(false);
+  if(n!==3){
+    const def=weaponDefs[n];
+    if(!ammoPools[n])ammoPools[n]={ammo:def.mag,reserve:def.reserve};
+    ammo=ammoPools[n].ammo;
+    reserve=ammoPools[n].reserve;
+  }else{
+    ammo=0;reserve=0;
+  }
+  syncWeaponModels();
+  if(!aimLabActive)window.fableOnlineSend?.({type:'action',action:'weapon',weapon:n});
+  hudUpdate();
+}
+function reload(){
+  const def=weaponDefs[weapon];
+  if(weapon===3||reloading||ammo>=def.mag||reserve<=0||!matchActive)return;
+  reloading=true;const token=++reloadToken;window.fableOnlineSend?.({type:'action',action:'reload',weapon});notify('ПЕРЕЗАРЯДКА');
+  const reloadSounds={1:'reload_ak',4:'reload_glock',5:'reload_deagle',6:'reload_ump45',7:'reload_m4a1s',10:'reload_p90'};
+  const reloadSound=reloadSounds[weapon];
+  if(reloadSound)playSound(reloadSound,.75);
+  setTimeout(()=>{
+    if(token!==reloadToken)return;
+    const count=Math.min(def.mag-ammo,reserve);ammo+=count;reserve-=count;saveActiveWeaponAmmo();reloading=false;hudUpdate();
+  },def.reload);
+}
+function collides(x,z,r=.38){
+  const mapScale=selectedMap==='sandstone'?.78:1;
+  const boundX=selectedMap==='urban'?47.2:38.2*mapScale,boundZ=selectedMap==='urban'?47.2:37.2*mapScale;
+  const minX=-boundX,maxX=boundX,minZ=-boundZ,maxZ=boundZ;
+  if(x<minX+r||x>maxX-r||z<minZ+r||z>maxZ-r)return true;
+  return solids.some(s=>x+r>s.minX&&x-r<s.maxX&&z+r>s.minZ&&z-r<s.maxZ);
+}
+function findBotPath(sx,sz,tx,tz){
+  const cell=1.6,min=-48,count=60,total=count*count;
+  const index=(x,z)=>z*count+x;
+  const coord=(v)=>min+(v+.5)*cell;
+  const sxg=Math.max(0,Math.min(count-1,Math.floor((sx-min)/cell)));
+  const szg=Math.max(0,Math.min(count-1,Math.floor((sz-min)/cell)));
+  const start=index(sxg,szg),parent=new Int32Array(total);parent.fill(-2);
+  const queue=new Int32Array(total);let head=0,tail=0,goal=-1;
+  queue[tail++]=start;parent[start]=-1;
+  const dirs=[[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[1,-1],[-1,1],[1,1]];
+  while(head<tail){
+    const cur=queue[head++],cx=cur%count,cz=Math.floor(cur/count),wx=coord(cx),wz=coord(cz);
+    if(Math.hypot(wx-tx,wz-tz)<=2.35){goal=cur;break;}
+    for(const [ox,oz] of dirs){
+      const nx=cx+ox,nz=cz+oz;if(nx<0||nz<0||nx>=count||nz>=count)continue;
+      const ni=index(nx,nz);if(parent[ni]!==-2)continue;
+      const px=coord(nx),pz=coord(nz);
+      if(collides(px,pz,.43))continue;
+      if(ox&&oz&&(collides(coord(cx+ox),wz,.43)||collides(wx,coord(cz+oz),.43)))continue;
+      parent[ni]=cur;queue[tail++]=ni;
+    }
+  }
+  if(goal<0)return [];
+  const route=[];for(let at=goal;at!==start&&at>=0;at=parent[at])route.push({x:coord(at%count),z:coord(Math.floor(at/count))});
+  route.reverse();return route;
+}
+function respawnPlayer(){
+  const occupied=bots.filter(b=>b.alive&&b.team===playerTeam).map(b=>({x:b.root.position.x,z:b.root.position.z}));
+  const p=chooseSpawn(playerTeam,null,occupied);camera.position.set(p[0],playerSpawnY(p[0],p[1]),p[1]);velocityY=0;grounded=true;health=100;armor=0;
+  playerInvulnerableUntil=performance.now()+2200;hudUpdate();notify('ВОЗРОЖДЕНИЕ');
+}
+function damagePlayer(amount,killerId=null){
+  if(!playerAlive||performance.now()<playerInvulnerableUntil||!matchActive)return;
+  playSound('player_hit',.65);
+  const absorbed=Math.min(armor,amount*.65);
+  armor=Math.round(Math.max(0,armor-absorbed));
+  health=Math.round(Math.max(0,health-(amount-absorbed)));hudUpdate();
+  if(health===0){
+    deaths++;playerAlive=false;spectatorMode=true;
+    playSound('player_death',.55);
+    gun.visible=false;arms.visible=false;knife.visible=false;
+    spectatorBot=bots.find(b=>b.alive&&b.team===playerTeam)||null;
+    notify('ВЫ УБИТЫ — РЕЖИМ НАБЛЮДАТЕЛЯ');
+    window.fableOnlineSend?.({type:'death',killerId});
+    hudUpdate();
+  }
+}
+function killBot(bot){
+  if(!bot.alive)return;bot.alive=false;scene.remove(bot.root);kills++;money+=300;hudUpdate();
+  notify('УБИЙСТВО · +$300');
+  addKillFeed('ВЫ',weaponDefs[weapon]?.name||'AK-47');
+  notify('ПРОТИВНИК УСТРАНЁН');
+  bot.nextRespawn=Infinity;
+}
+function clearShot(from,to){
+  // Проверяем отрезок выстрела по реальным мировым границам всех твёрдых
+  // объектов карты. Box3 учитывает масштаб mapRoot и не зависит от Raycaster.
+  const delta=new THREE.Vector3().subVectors(to,from);
+  const distance=delta.length();
+  if(distance<0.05)return true;
+  const ray=new THREE.Ray(from,delta.multiplyScalar(1/distance));
+  const box=new THREE.Box3();
+  const hitPoint=new THREE.Vector3();
+  for(const solid of solids){
+    const mesh=solid.mesh;
+    mesh.updateWorldMatrix(true,false);
+    box.setFromObject(mesh);
+    if(!box.isEmpty()&&ray.intersectBox(box,hitPoint)){
+      const hitDistance=from.distanceTo(hitPoint);
+      // Не считаем касание самой цели/последних сантиметров препятствием.
+      if(hitDistance>0.08&&hitDistance<distance-0.18)return false;
+    }
+  }
+  return true;
+}
+function shoot(){
+  if((!controls.isLocked&&!touchControlsActive)||!matchActive||matchEnded||!playerAlive||roundFreezeSeconds>0)return;
+  if(aimLabActive){aimLabShoot();return;}
+  const now=performance.now(),def=weaponDefs[weapon];
+  if(now-lastShot<def.delay||reloading)return;
+  lastShot=now;
+  window.fableOnlineSend?.({type:'action',action:'fire'});
+  if(weapon!==3){
+    const rifle=[1,6,7,9,10].includes(weapon),sniper=weapon===8,heavy=weapon===5;
+    recoilKick=Math.min(recoilKick+(sniper?.11:rifle?.075:heavy?.085:.035),.30);
+    recoilSide+=(Math.random()-.5)*(rifle?.035:heavy?.028:.014);
+    recoilRoll+=(Math.random()-.5)*.018;
+    cameraRecoil=Math.min(cameraRecoil+(sniper?.028:rifle?.014:heavy?.018:.006),.16);
+    shotBloom=Math.min(shotBloom+(sniper?.0004:rifle?.0032:heavy?.004:.0012),.025);
+  }
+  if(weapon===3){
+    playSound('knife_swing',.65);
+    const candidates=bots.filter(b=>b.alive&&b.team===enemyTeam);
+    const target=candidates.map(b=>({b,d:camera.position.distanceTo(b.root.position)})).filter(o=>o.d<2.7).sort((a,b)=>a.d-b.d)[0];
+    if(target){target.b.hp=Math.max(0,target.b.hp-GAME_DAMAGE);if(target.b.hp<=0)killBot(target.b);else notify('ПОПАДАНИЕ');}else notify('СЛИШКОМ ДАЛЕКО');
+    knife.rotation.x=-.8;setTimeout(()=>knife.rotation.x=0,130);return;
+  }
+  if(ammo<=0){notify('НЕТ ПАТРОНОВ — НАЖМИ R');return;}
+  const shotSounds={1:'gunshot_ak',2:'gunshot_usp',4:'gunshot_glock',5:'gunshot_deagle',6:'gunshot_ump45',7:'gunshot_m4a1s',10:'gunshot_p90'};
+  const shotSound=shotSounds[weapon];
+  if(shotSound)playSound(shotSound,.72);
+  ammo--;saveActiveWeaponAmmo();hudUpdate();
+  const airbornePenalty=grounded?0:0.03;
+  const spread=def.spread+shotBloom+airbornePenalty;
+  // Randomized shot dispersion grows during sustained fire and settles after a pause.
+  raycaster.setFromCamera(new THREE.Vector2((Math.random()-.5)*spread,(Math.random()-.5)*spread),camera);
+  raycaster.far=140;
+  const parts=[];for(const b of bots)if(b.alive)b.root.traverse(o=>{if(o.isMesh)parts.push(o);});
+  const remoteParts=[];for(const remote of remotePlayers.values())remote.root.traverse(o=>{if(o.isMesh)remoteParts.push(o);});
+  const hits=raycaster.intersectObjects([...parts,...remoteParts,...solids.map(s=>s.mesh)],false);
+  const tracerStart=raycaster.ray.origin.clone();
+  const tracerEnd=hits.length?hits[0].point.clone():tracerStart.clone().add(raycaster.ray.direction.clone().multiplyScalar(140));
+  spawnTracer(tracerStart,tracerEnd,0xffd36a);
+  if(hits.length){
+    const hit=hits[0];
+    const remoteTarget=hit.object.userData.playerId;
+    if(remoteTarget&&remoteTarget!==window.fableOnlinePlayerId){
+      const zone=hit.object===remotePlayers.get(remoteTarget)?.root.children[1]?'head':'body';
+      const damage=weapon===8?100:Math.max(1,Math.round(GAME_DAMAGE*(zone==='head'?2:1)));
+      window.fableOnlineSend?.({type:'action',action:'hit',targetId:remoteTarget,damage,weapon,zone});
+      notify('ПОПАДАНИЕ ПО ИГРОКУ');
+    }
+    const bot=bots.find(b=>b.alive&&b.root.getObjectById(hit.object.id));
+    if(bot){
+      if(bot.team===playerTeam){}
+      else {
+        const zone=hit.object.userData.hitZone||'body';
+        if(zone==='head')playSound('headshot',.32);
+        const zoneMultiplier=zone==='head'?3:zone==='legs'?.75:1;
+        // Все виды оружия используют одинаковый базовый урон; зона попадания даёт общий множитель.
+        const dealt=weapon===8?100:Math.max(1,Math.round(GAME_DAMAGE*zoneMultiplier));
+        bot.hp=Math.max(0,bot.hp-dealt);
+        if(bot.hp<=0)killBot(bot);
+      }
+    }
+  }
+  // Recoil moves the weapon model only; camera orientation remains controlled by mouse input.
+}
+async function startMatch(){
+  if((selectedMap==='custom'||selectedMap==='dust2')){
+    try{notify(selectedMap==='dust2'?'ЗАГРУЗКА CS DUST 2…':'ЗАГРУЗКА ПОЛЬЗОВАТЕЛЬСКОЙ КАРТЫ…');await loadCustomMap();}
+    catch(error){console.error(error);notify('ОШИБКА КАРТЫ: '+error.message);throw error;}
+  }
+  setLoop('menu_music',false);
+  aimLabActive=selectedMap==='aimlab';aimLabShots=0;aimLabHits=0;aimLabLastShot=0;aimLabWeaponIndex=0;
+  kills=0;deaths=0;health=100;armor=0;money=800;buySeconds=aimLabActive?0:15;roundFreezeSeconds=aimLabActive?0:6;hasHelmet=false;resetRoundAmmo(true);setWeapon(aimLabActive?1:2);playerAlive=true;spectatorMode=false;spectatorBot=null;gun.visible=!aimLabActive&&weapon!==3;arms.visible=!aimLabActive;knife.visible=!aimLabActive&&weapon===3;matchSeconds=aimLabActive?3600:100;matchEnded=false;matchActive=true;roundNumber=1;roundsBlue=0;roundsRed=0;
+  camera.rotation.order='YXZ';camera.rotation.set(0,0,0,'YXZ');recoilKick=0;recoilSide=0;recoilRoll=0;cameraRecoil=0;appliedCameraRecoil=0;shotBloom=0;
+  const p=assignRoundSpawns();camera.position.set(p[0],1.7,p[1]);hudUpdate();playSound('round_start',.8);
+  if(aimLabActive){createAimLabPanel();for(const t of aimLabTargets)resetAimLabTarget(t);notify('AIM LAB · ПОПАДАЙ ПО СВЕТЯЩИМСЯ СФЕРАМ');}else{clearAimLabPanel();notify('ЗАКУПКА · СТАРТ ЧЕРЕЗ 6 СЕКУНД');}
+  menu.style.display='none';hud.style.display='block';enterGameplay();
+}
+window.rebornStartMatch=startMatch;
+function onlineApplyRoundEnd(data){
+  if(!isOnlineMatch||!matchActive)return;
+  matchActive=false;onlineTimeoutSent=false;roundsBlue=Number(data.score?.CT)||0;roundsRed=Number(data.score?.T)||0;
+  hudUpdate();playSound('round_lose',.65);notify(data.winner?(data.winner===(playerTeam==='blue'?'CT':'T')?'РАУНД ЗА ВАМИ':'РАУНД ЗА ПРОТИВНИКОМ'):'НИЧЬЯ В РАУНДЕ');
+  if(roundsBlue>=13||roundsRed>=13){endMatch(playerTeam==='blue'?roundsBlue>roundsRed:roundsRed>roundsBlue);return;}
+  if(window.fableOnlineIsHost)setTimeout(()=>window.fableOnlineSend?.({type:'next_round'}),2300);
+}
+function onlineApplyRoundStart(data){
+  if(!isOnlineMatch)return;
+  roundNumber=Number(data.round)||roundNumber+1;roundsBlue=Number(data.score?.CT)||0;roundsRed=Number(data.score?.T)||0;
+  health=100;armor=0;buySeconds=15;roundFreezeSeconds=6;matchSeconds=100;playerAlive=true;spectatorMode=false;spectatorBot=null;onlineTimeoutSent=false;
+  resetRoundAmmo();setWeapon(weapon);gun.visible=weapon!==3;arms.visible=true;knife.visible=weapon===3;
+  const p=assignRoundSpawns();camera.position.set(p[0],1.7,p[1]);playerInvulnerableUntil=performance.now()+1800;matchActive=true;matchEnded=false;hudUpdate();enterGameplay();notify('РАУНД '+roundNumber+' · ЗАКУПКА');
+}
+window.rebornOnlineRoundEnd=onlineApplyRoundEnd;window.rebornOnlineRoundStart=onlineApplyRoundStart;
+function endRound(won){
+  if(isOnlineMatch||!matchActive||matchEnded)return;matchActive=false;
+  if(won){if(playerTeam==='blue')roundsBlue++;else roundsRed++;}else{if(playerTeam==='blue')roundsRed++;else roundsBlue++;}
+  const roundReward=won?2300:1400;money+=roundReward;
+  hudUpdate();playSound(won?'round_win':'round_lose',.8);notify((won?'РАУНД ЗА ВАМИ':'РАУНД ЗА ПРОТИВНИКОМ')+' · +$'+roundReward);
+  if(roundsBlue>=13||roundsRed>=13){endMatch(playerTeam==='blue'?roundsBlue>roundsRed:roundsRed>roundsBlue);return;}
+  roundNumber++;setTimeout(()=>{if(matchEnded)return;health=100;armor=0;buySeconds=15;roundFreezeSeconds=6;resetRoundAmmo();setWeapon(weapon);playerAlive=true;spectatorMode=false;spectatorBot=null;gun.visible=weapon!==3;arms.visible=true;knife.visible=weapon===3;kills=0;matchSeconds=100;const p=assignRoundSpawns();camera.position.set(p[0],1.7,p[1]);playerInvulnerableUntil=performance.now()+1800;matchActive=true;hudUpdate();enterGameplay();notify('ЗАКУПКА · СТАРТ ЧЕРЕЗ 6 СЕКУНД');},2200);
+}
+function endMatch(won){
+  if(matchEnded)return;matchEnded=true;matchActive=false;clearAimLabPanel();playSound(won?'round_win':'round_lose',.9);notify(won?'ПОБЕДА В МАТЧЕ':'ПОРАЖЕНИЕ');
+  setTimeout(()=>{controls.unlock();setLoop('menu_music',true,.35);menu.style.display='grid';$('#menuTitle').textContent=won?'ПОБЕДА':'МАТЧ ОКОНЧЕН';$('#menuText').textContent='Результат: '+kills+' фрагов · '+deaths+' смертей. Нажми, чтобы сыграть ещё раз.';},1200);
+}
+function openExitConfirm(){
+  if(!matchActive||matchEnded||exitConfirmOpen)return;
+  exitConfirmOpen=true;pauseMenuOpen=true;mouseFireHeld=false;touchFireHeld=false;
+  move.forward=move.back=move.left=move.right=move.shift=move.crouch=false;
+  const dialog=$('#exitConfirm');dialog.classList.add('visible');dialog.setAttribute('aria-hidden','false');
+  if(controls.isLocked)controls.unlock();
+}
+function closeExitConfirm(){
+  if(!exitConfirmOpen)return;
+  exitConfirmOpen=false;pauseMenuOpen=false;
+  const dialog=$('#exitConfirm');dialog.classList.remove('visible');dialog.setAttribute('aria-hidden','true');
+  if(matchActive&&!matchEnded&&playerAlive)enterGameplay();
+}
+function confirmExitMatch(){
+  exitConfirmOpen=false;pauseMenuOpen=false;matchActive=false;matchEnded=true;clearAimLabPanel();buyMenuOpen=false;
+  $('#exitConfirm').classList.remove('visible');$('#exitConfirm').setAttribute('aria-hidden','true');
+  $('#buyMenu').classList.remove('open');$('#buyMenu').setAttribute('aria-hidden','true');
+  controls.unlock();setLoop('menu_music',true,.35);hud.style.display='none';menu.style.display='grid';
+  $('#menuTitle').innerHTML='МАТЧ <em>ЗАВЕРШЁН</em>';
+  $('#menuText').textContent='Ты покинул матч. Нажми «Играть», чтобы начать новый.';
+  
+}
+$('#exitContinue').addEventListener('click',closeExitConfirm);
+$('#exitLeave').addEventListener('click',confirmExitMatch);
+$('#pauseSettings').addEventListener('click',()=>{
+  const modal=$('#settingsModal');
+  modal.classList.add('visible');modal.setAttribute('aria-hidden','false');
+});
+
+controls.addEventListener('lock',()=>{setLoop('menu_music',false);menu.style.display='none';hud.style.display='block';});
+controls.addEventListener('unlock',()=>{setLoop('footsteps',false);if(buyMenuOpen||exitConfirmOpen)return;if(!matchEnded&&!matchActive){leaveGameplayTouchUI();setLoop('menu_music',true,.35);menu.style.display='grid';hud.style.display='none';}});
+addEventListener('keydown',e=>{
+  if(e.code==='F6'){if(!e.repeat)toggleSpawnEditor();return;}
+  if(spawnEditorActive)return;
+  if(e.code==='KeyW')move.forward=true;if(e.code==='KeyS')move.back=true;
+  if(e.code==='KeyA')move.left=true;if(e.code==='KeyD')move.right=true;
+  if(e.code==='ShiftLeft'||e.code==='ShiftRight')move.shift=true;
+  if(e.code==='KeyC')move.crouch=true;
+  if(e.code==='Space'&&grounded&&controls.isLocked&&roundFreezeSeconds<=0){playSound('jump',.55);velocityY=6.2;grounded=false;}
+  if(e.code==='KeyB'){if(buyMenuOpen)closeBuyMenu();else openBuyMenu();return;}
+  if(e.code==='Escape'&&buyMenuOpen){e.preventDefault();closeBuyMenu();return;}
+  if(e.code==='Escape'&&matchActive&&!matchEnded){e.preventDefault();e.stopImmediatePropagation();openExitConfirm();return;}
+  if(e.code==='KeyR')reload();
+  if(e.code==='KeyF'&&controls.isLocked&&matchActive&&playerAlive&&!buyMenuOpen&&inspectTimer<=0)inspectTimer=1.15;
+  if(e.code==='Digit1')setWeapon(1);
+  if(e.code==='Digit2')setWeapon(2);if(e.code==='Digit3')setWeapon(3);
+  if(e.code==='Digit4')setWeapon(4);if(e.code==='Digit5')setWeapon(5);
+  if(e.code==='Digit6')setWeapon(6);if(e.code==='Digit7')setWeapon(7);if(e.code==='Digit8')setWeapon(8);
+  if(e.code==='Digit9')setWeapon(9);if(e.code==='Digit0')setWeapon(10);
+});
+addEventListener('keyup',e=>{
+  if(e.code==='KeyW')move.forward=false;if(e.code==='KeyS')move.back=false;
+  if(e.code==='KeyA')move.left=false;if(e.code==='KeyD')move.right=false;
+  if(e.code==='ShiftLeft'||e.code==='ShiftRight')move.shift=false;
+  if(e.code==='KeyC')move.crouch=false;
+});
+addEventListener('mousedown',e=>{
+  if(e.button===2){if(weapon===8)setAwpScope(true);return;}
+  if(e.button!==0)return;
+  mouseFireHeld=true;
+  shoot();
+});
+addEventListener('mouseup',e=>{if(e.button===0)mouseFireHeld=false;if(e.button===2)setAwpScope(false);});
+addEventListener('blur',()=>{mouseFireHeld=false;});
+document.addEventListener('pointerlockchange',()=>{if(!controls.isLocked)mouseFireHeld=false;});
+function updateBots(dt,now){
+  if(roundFreezeSeconds>0)return;
+  const living=bots.filter(b=>b.alive);
+  // Solid body separation: resolve overlap several times before AI movement.
+  const bodyGap=1.02;
+  for(let pass=0;pass<3;pass++){
+    for(let i=0;i<living.length;i++)for(let j=i+1;j<living.length;j++){
+      const a=living[i].root.position,b=living[j].root.position;
+      let dx=b.x-a.x,dz=b.z-a.z,d=Math.hypot(dx,dz);
+      if(d>=bodyGap)continue;
+      if(d<.001){dx=(i%2?1:-1);dz=(j%2?1:-1);d=Math.hypot(dx,dz);}
+      const overlap=bodyGap-d,ux=dx/d,uz=dz/d;
+      const ax=a.x-ux*overlap*.5,az=a.z-uz*overlap*.5;
+      const bx=b.x+ux*overlap*.5,bz=b.z+uz*overlap*.5;
+      const canA=!collides(ax,az,.42),canB=!collides(bx,bz,.42);
+      if(canA&&canB){a.x=ax;a.z=az;b.x=bx;b.z=bz;}
+      else if(canA){a.x-=ux*overlap;a.z-=uz*overlap;}
+      else if(canB){b.x+=ux*overlap;b.z+=uz*overlap;}
+    }
+  }
+  for(const bot of bots){
+    if(!bot.alive)continue;
+    const pos=bot.root.position;
+    let target=null,dist=Infinity;
+    if(bot.team!==playerTeam){
+      if(playerAlive){
+        target={position:camera.position,isPlayer:true};
+        dist=Math.hypot(camera.position.x-pos.x,camera.position.z-pos.z);
+      }
+      for(const ally of living){
+        if(!ally.alive||ally.team!==playerTeam)continue;
+        const d=Math.hypot(ally.root.position.x-pos.x,ally.root.position.z-pos.z);
+        if(d<dist){dist=d;target={position:ally.root.position,bot:ally};}
+      }
+    }else{
+      // CT teammates hunt only red-team bots; never treat the player as an enemy or follow target.
+      for(const enemy of living){
+        if(enemy===bot||!enemy.alive||enemy.team===bot.team)continue;
+        const d=Math.hypot(enemy.root.position.x-pos.x,enemy.root.position.z-pos.z);
+        if(d<dist){dist=d;target={position:enemy.root.position,bot:enemy};}
+      }
+    }
+    // Цель каждый кадр выбирается по ближайшему противнику; фиксированных маршрутных точек нет.
+    bot.phase+=dt*7;
+    const combatRange=40;
+    const movingBot=dist>combatRange;
+    if(bot.mixer){bot.mixer.update(dt);setTeamCharacterAnimation(bot,movingBot?'run':'idle');}
+    const stride=movingBot?Math.sin(bot.phase)*.52:0;
+    bot.legs[0].rotation.x=stride;bot.legs[1].rotation.x=-stride;
+    bot.feet[0].rotation.x=-stride*.42;bot.feet[1].rotation.x=stride*.42;
+    bot.arms[0].rotation.x=-stride*.48;bot.arms[1].rotation.x=stride*.48;
+    bot.torso.position.y=1.28+(movingBot?Math.abs(Math.sin(bot.phase*2))*.035:0);
+    bot.chest.position.y=1.42+(movingBot?Math.abs(Math.sin(bot.phase*2))*.035:0);
+    bot.head.position.y=1.88+(movingBot?Math.abs(Math.sin(bot.phase*2))*.035:0);
+    if(!target)continue;
+    const dx=target.position.x-pos.x,dz=target.position.z-pos.z,d=Math.hypot(dx,dz);
+    // Rebuild a compact grid route when needed; target motion alone does not force a full search every frame.
+    if(now>bot.pathAt||!bot.path.length||!bot.pathTarget||Math.hypot(target.position.x-bot.pathTarget.x,target.position.z-bot.pathTarget.z)>2.2){
+      bot.path=findBotPath(pos.x,pos.z,target.position.x,target.position.z);
+      bot.pathTarget={x:target.position.x,z:target.position.z};bot.pathCursor=0;bot.pathAt=now+620+(bot.index%4)*75;
+    }
+    while(bot.pathCursor<bot.path.length&&Math.hypot(bot.path[bot.pathCursor].x-pos.x,bot.path[bot.pathCursor].z-pos.z)<1.05)bot.pathCursor++;
+    const waypoint=bot.path[bot.pathCursor]||target.position;
+    const moveDx=waypoint.x-pos.x,moveDz=waypoint.z-pos.z;
+    bot.root.rotation.y=Math.atan2(dx,dz);
+    const muzzle=pos.clone().add(new THREE.Vector3(Math.sin(bot.root.rotation.y)*.48,1.55,Math.cos(bot.root.rotation.y)*.48));
+    const aim=target.position.clone?target.position.clone():new THREE.Vector3(target.position.x,1.25,target.position.z);
+    aim.y=target.isPlayer?camera.position.y:1.25;
+    const hasSight=clearShot(muzzle,aim);
+    if(d>combatRange||!hasSight){
+      const waypointDistance=Math.hypot(moveDx,moveDz);
+      const step=Math.min(4.6*dt,Math.max(.12,waypointDistance-.48));
+      const baseAngle=Math.atan2(moveDx,moveDz);
+      if(now>(bot.nextThink||0)){
+        bot.nextThink=now+850+Math.random()*900;
+        bot.pathBias=Math.random()<.5?-1:1;
+      }
+      // Бот сам выбирает направление обхода: проверяет несколько углов,
+      // избегает стен и союзников, но продолжает двигаться к выбранному врагу.
+      const bias=bot.pathBias||1;
+      const offsets=[0,bias*.42,-bias*.42,bias*.88,-bias*.88,bias*1.35,-bias*1.35,bias*2.05,-bias*2.05,bias*2.7,-bias*2.7,Math.PI];
+      let best=null,bestScore=Infinity;
+      for(const offset of offsets){
+        const angle=baseAngle+offset;
+        const vx=Math.sin(angle),vz=Math.cos(angle);
+        const nx=pos.x+vx*step,nz=pos.z+vz*step;
+        if(collides(nx,nz,.38))continue;
+        let crowdPenalty=0,blocked=false;
+        for(const other of living){
+          if(other===bot||!other.alive)continue;
+          const od=Math.hypot(nx-other.root.position.x,nz-other.root.position.z);
+          const current=Math.hypot(pos.x-other.root.position.x,pos.z-other.root.position.z);
+          if(od<1.02&&(current>=1.02||od<current-.005)){blocked=true;break;}
+          if(od<1.35)crowdPenalty+=(1.35-od)*1.8;
+        }
+        if(blocked)continue;
+        const remaining=Math.hypot(waypoint.x-nx,waypoint.z-nz);
+        const score=remaining+Math.abs(offset)*.38+crowdPenalty+Math.random()*.035;
+        if(score<bestScore){bestScore=score;best=[nx,nz];}
+      }
+      if(best){pos.x=best[0];pos.z=best[1];}
+      else{
+        bot.path=[];bot.pathAt=0;bot.pathBias=-(bot.pathBias||1);
+        const angle=baseAngle+(bot.pathBias||1)*Math.PI/2;
+        const nx=pos.x+Math.sin(angle)*step,nz=pos.z+Math.cos(angle)*step;
+        const teammateClear=living.every(other=>other===bot||!other.alive||Math.hypot(nx-other.root.position.x,nz-other.root.position.z)>=1.02);
+        if(!collides(nx,nz,.42)&&teammateClear)pos.set(nx,0,nz);
+      }
+      const moved=Math.hypot(pos.x-bot.lastX,pos.z-bot.lastZ);
+      if(moved<.025)bot.stuckTime=(bot.stuckTime||0)+dt;else bot.stuckTime=0;
+      bot.lastX=pos.x;bot.lastZ=pos.z;
+      if(bot.stuckTime>.72){bot.path=[];bot.pathAt=0;bot.pathCursor=0;bot.pathBias=-(bot.pathBias||1);bot.stuckTime=0;bot.nextThink=0;}
+    }else if(hasSight&&now>bot.nextShot){
+      bot.nextShot=now+(bot.team==='blue'?520:560)+Math.random()*260;
+      const hitChance=Math.max(.24,Math.min(.72,.76-d*.012));
+      const hit=Math.random()<hitChance;
+      const missSpread=hit?0:Math.max(.7,d*.075);
+      const tracerEnd=aim.clone();
+      if(!hit){
+        tracerEnd.x+=(Math.random()-.5)*missSpread*2;
+        tracerEnd.y+=(Math.random()-.5)*missSpread*.65;
+        tracerEnd.z+=(Math.random()-.5)*missSpread*2;
+      }
+      spawnTracer(muzzle,tracerEnd,bot.team==='blue'?0x62c8ff:0xff694f);
+      playSound('gunshot_ak',.22);
+      if(hit&&target.isPlayer&&bot.team===enemyTeam)damagePlayer(GAME_DAMAGE);
+      else if(hit&&target.bot&&target.bot.alive){
+        target.bot.hp=Math.max(0,target.bot.hp-GAME_DAMAGE);
+        if(target.bot.hp<=0){
+          target.bot.alive=false;scene.remove(target.bot.root);target.bot.nextRespawn=Infinity;
+          addKillFeed(bot.team==='blue'?'СОЮЗНИК':'ПРОТИВНИК',bot.weaponName);
+        }
+      }
+    }
+  }
+  // A dead player spectates a surviving CT teammate until the round is decided.
+  if(spectatorMode){
+    if(!spectatorBot||!spectatorBot.alive)spectatorBot=bots.find(b=>b.alive&&b.team===playerTeam)||null;
+    if(spectatorBot){
+      const p=spectatorBot.root.position, a=spectatorBot.root.rotation.y;
+      camera.position.set(p.x-Math.sin(a)*3.2,2.25,p.z-Math.cos(a)*3.2);
+      camera.lookAt(p.x,1.35,p.z);
+    }
+  }
+  const alliesAlive=bots.some(b=>b.alive&&b.team===playerTeam);
+  const enemiesAlive=bots.some(b=>b.alive&&b.team===enemyTeam);
+  if(!enemiesAlive)endRound(true);
+  else if(!alliesAlive&&!playerAlive)endRound(false);
+}
+let previous=performance.now(),hudClock=0;
+function animate(now){
+  requestAnimationFrame(animate);
+  const dt=Math.min((now-previous)/1000,.04);previous=now;
+  if(pauseMenuOpen){renderer.render(scene,camera);return;}
+  updateOnlinePlayers(dt,now);
+  onlineStateClock+=dt;
+  if(onlineStateClock>=.08){
+    onlineStateClock=0;
+    if(matchActive&&!matchEnded&&playerAlive&&!aimLabActive){
+      window.fableOnlineSend?.({type:'state',x:camera.position.x,y:camera.position.y,z:camera.position.z,yaw:camera.rotation.y,pitch:camera.rotation.x,moving:move.forward||move.back||move.left||move.right,eyeHeight:move.crouch?1.12:1.7,crouching:move.crouch,grounded,weapon,health,armor,ammo,reserve,alive:playerAlive});
+    }
+  }
+  if(matchActive&&roundFreezeSeconds>0){
+    roundFreezeSeconds=Math.max(0,roundFreezeSeconds-dt);
+    buySeconds=Math.max(0,buySeconds-dt);
+    if(buyMenuOpen)$('#buyTimer').textContent=formatTime(buySeconds);
+    if(roundFreezeSeconds===0){notify('БОЙ НАЧАЛСЯ');}
+  }else if(matchActive&&buySeconds>0){buySeconds=Math.max(0,buySeconds-dt);if(buyMenuOpen)$('#buyTimer').textContent=formatTime(buySeconds);}
+  if(matchActive&&buySeconds<=0&&buyMenuOpen){closeBuyMenu();notify('ВРЕМЯ ПОКУПКИ ЗАКОНЧИЛОСЬ');}
+  if(aimLabActive&&matchActive&&!matchEnded)updateAimLabTargets(now);
+  if(!spawnEditorActive&&(controls.isLocked||touchControlsActive)&&matchActive&&!matchEnded&&roundFreezeSeconds<=0){
+    const forward=Number(move.forward)-Number(move.back),side=Number(move.right)-Number(move.left);
+    const movingInput=forward!==0||side!==0;
+    const targetMoveBlend=playerAlive&&movingInput?1:0;
+    playerMoveBlend+=(targetMoveBlend-playerMoveBlend)*Math.min(1,dt*(targetMoveBlend?10:7));
+    const speed=(move.crouch?3.1:(move.shift?7.8:5.2))*dt;
+    const len=Math.hypot(forward,side)||1;
+    if(playerAlive){
+      const oldX=camera.position.x,oldZ=camera.position.z;
+      const moving=movingInput;
+      setLoop('footsteps',moving,.32);
+      if(forward)controls.moveForward(forward/len*speed);
+      if(side)controls.moveRight(side/len*speed);
+      if(collides(camera.position.x,oldZ))camera.position.x=oldX;
+      if(collides(camera.position.x,camera.position.z))camera.position.z=oldZ;
+      velocityY-=16*dt;camera.position.y+=velocityY*dt;
+      const floorEye=((selectedMap==='custom'||selectedMap==='dust2')||selectedMap==='dust2'?customMapGroundY(camera.position.x,camera.position.z):0)+(move.crouch?1.12:1.7);
+      if(camera.position.y<floorEye){camera.position.y=floorEye;velocityY=0;grounded=true;}
+      if(grounded)camera.position.y+=(floorEye-camera.position.y)*Math.min(1,dt*16);
+      if(grounded&&moving)playerWalkPhase+=dt*(move.shift?13:move.crouch?6:9);
+      playerStrafeLean+=(side*.035-playerStrafeLean)*Math.min(1,dt*8);
+    }
+    if((mouseFireHeld||touchFireHeld)&&playerAlive)shoot();
+    if(!playerAlive||(!forward&&!side))setLoop('footsteps',false);
+    if(!aimLabActive)updateBots(dt,now);matchSeconds-=dt;
+    if(matchSeconds<=0){if(aimLabActive){matchSeconds=3600;}else if(isOnlineMatch){if(window.fableOnlineIsHost&&!onlineTimeoutSent){onlineTimeoutSent=true;window.fableOnlineSend?.({type:'round_timeout'});}}else endRound(bots.filter(b=>b.alive&&b.team===playerTeam).length+(playerAlive?1:0)>bots.filter(b=>b.alive&&b.team===enemyTeam).length);}
+    // Weapon sway is cosmetic; the camera is never rotated by the firing animation.
+    recoilKick=Math.max(0,recoilKick-dt*(weapon===1?1.15:1.7));
+    recoilSide*=Math.max(0,1-dt*9);recoilRoll*=Math.max(0,1-dt*10);
+    cameraRecoil=Math.max(0,cameraRecoil-dt*.055);shotBloom=Math.max(0,shotBloom-dt*.012);
+    const recoilDelta=cameraRecoil-appliedCameraRecoil;
+    camera.rotation.x=clamp(camera.rotation.x+recoilDelta,-1.35,1.35);appliedCameraRecoil=cameraRecoil;
+    const walkWave=Math.sin(playerWalkPhase),walkDouble=Math.sin(playerWalkPhase*2);
+    const moveBob=playerMoveBlend*(move.crouch ? .012 : .026);
+    const jumpOffset=grounded?0:clamp((camera.position.y-(move.crouch?1.12:1.7))*.035,-.035,.045);
+    gun.position.y=-.12+walkDouble*moveBob*.55+Math.sin(now*.004)*.002-recoilKick*.62-jumpOffset;
+    gun.position.z=recoilKick*.9+Math.abs(walkWave)*playerMoveBlend*.025;
+    gun.position.x=.1+walkWave*moveBob*.45+recoilSide;
+    gun.rotation.x=-recoilKick*1.35+walkDouble*playerMoveBlend*.018;
+    gun.rotation.y=walkWave*playerMoveBlend*.018;
+    gun.rotation.z=recoilRoll-playerStrafeLean*.42+walkWave*playerMoveBlend*.012;
+    arms.position.set(playerStrafeLean*.18,move.crouch?-.10:0,Math.abs(walkWave)*playerMoveBlend*.018);
+    arms.rotation.set(walkDouble*playerMoveBlend*.012,-playerStrafeLean*.18,playerStrafeLean*.65+walkWave*playerMoveBlend*.012);
+    if(inspectTimer>0){
+      inspectTimer=Math.max(0,inspectTimer-dt);
+      const p=1-inspectTimer/1.15;
+      const wave=Math.sin(Math.PI*p);
+      if(weapon===3){
+        knife.rotation.y=wave*.72;
+        knife.rotation.x=-wave*.38;
+        knife.position.y=wave*.12;
+      }else{
+        gun.rotation.y=wave*.62;
+        gun.rotation.x+=wave*.18;
+        gun.rotation.z+=wave*.12;
+        gun.position.x+=wave*.22;
+        gun.position.y+=wave*.10;
+        gun.position.z-=wave*.18;
+      }
+    }else{
+      knife.rotation.set(0,0,0);
+      knife.position.y=0;
+      gun.rotation.y=0;
+    }
+    hudClock+=dt;if(hudClock>.25){hudClock=0;$('#timer').textContent=formatTime(matchSeconds);}
+  }
+  renderer.render(scene,camera);
+}
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();if(renderer.domElement.parentElement===menuCharacterStage)sizeMenuCharacterView();else{renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio||1,touchControlsActive?1:1.25));}});
+hudUpdate();requestAnimationFrame(animate);
+
+
+function purchaseItem(item){
+  if(!buyMenuOpen||!matchActive||item.disabled||buySeconds<=0){
+    $('#buyMessage').textContent='Покупка сейчас недоступна';return;
+  }
+  if(money<item.price){
+    $('#buyMessage').textContent='Не хватает $'+(item.price-money)+' для покупки';return;
+  }
+  if(item.action==='armor'){armor=100;hasHelmet=false;}
+  else if(item.action==='helmet'){armor=100;hasHelmet=true;}
+  else if(item.action==='ak'){
+    ownedWeapons.add(1);persistOwnedWeapons();ammoPools[1]={ammo:30,reserve:90};setWeapon(1);
+  }
+  else if(item.action==='usp'){
+    ownedWeapons.add(2);persistOwnedWeapons();ammoPools[2]={ammo:12,reserve:36};setWeapon(2);
+  }
+  else if(item.action.startsWith('weapon_')){
+    const id=Number(item.action.slice(7)),def=weaponDefs[id];
+    if(!def){ $('#buyMessage').textContent='Оружие пока недоступно';return; }
+    ownedWeapons.add(id);persistOwnedWeapons();ammoPools[id]={ammo:def.mag,reserve:def.reserve};setWeapon(id);
+  }
+  else if(item.action==='ammo'){
+    const pool=ammoPools[weapon],def=weaponDefs[weapon];
+    if(!pool||!def||weapon===3){$('#buyMessage').textContent='Для этого предмета нет боезапаса';return;}
+    if(pool.reserve>=def.reserve){$('#buyMessage').textContent='Запас патронов уже полный';return;}
+    pool.reserve=def.reserve;reserve=pool.reserve;ammo=pool.ammo;
+  }
+  else if(item.action==='medkit'){if(health>=100){$('#buyMessage').textContent='Здоровье уже полное';return;}health=Math.min(100,health+50);}
+  else {$('#buyMessage').textContent='Этот предмет пока не добавлен в игру';return;}
+  money-=item.price;playSound('weapon_buy',.65);
+  $('#buyMessage').textContent='КУПЛЕНО: '+item.name;
+  hudUpdate();renderBuyMenu();
+}
+function openBuyMenu(){
+  if(!matchActive||matchEnded||buySeconds<=0||!playerAlive||buyMenuOpen)return;
+  buyMenuOpen=true;buyMenu.classList.add('open');buyMenu.setAttribute('aria-hidden','false');
+  renderBuyMenu();controls.unlock();menu.style.display='none';hud.style.display='block';
+}
+function closeBuyMenu(){
+  if(!buyMenuOpen)return;
+  buyMenuOpen=false;buyMenu.classList.remove('open');buyMenu.setAttribute('aria-hidden','true');
+  if(matchActive&&!matchEnded&&playerAlive)controls.lock();
+}
+document.querySelector('#buyClose').addEventListener('click',closeBuyMenu);
+document.querySelector('#buyShortcut').addEventListener('click',openBuyMenu);
+document.addEventListener('click',event=>{if(event.target.closest('button'))playSound('menu_click',.3);});
+document.querySelectorAll('.buy-tabs button').forEach(button=>button.addEventListener('click',()=>{
+  buyTab=button.dataset.tab;document.querySelectorAll('.buy-tabs button').forEach(b=>b.classList.toggle('active',b===button));selectedBuyItem=null;renderBuyMenu();
+}));
+document.querySelector('#buyPurchase').addEventListener('click',()=>{if(selectedBuyItem)purchaseItem(selectedBuyItem);});
++amount);}}
+window.rebornEconomyBombPlant=()=>applyBombReward('plant');window.rebornEconomyBombDefuse=()=>applyBombReward('defuse');
+window.rebornEconomyTeamKill=()=>{addMoney(-300);hudUpdate();notify('УБИЙСТВО СОЮЗНИКА · −$300');};
+let velocityY=0, grounded=true, lastShot=0, playerInvulnerableUntil=0;
+let playerMoveBlend=0,playerWalkPhase=0,playerStrafeLean=0;
+let playerAlive=true, spectatorMode=false, spectatorBot=null;
+const move={forward:false,back:false,left:false,right:false,shift:false,crouch:false};
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+let toastTimer=0;
+function notify(s){toast.textContent=s;clearTimeout(toastTimer);toastTimer=setTimeout(()=>toast.textContent='',1800);}
+function addKillFeed(killerName,weaponName){const feed=$('#killFeed');if(!feed)return;const row=document.createElement('div');row.className='kill-row';const killer=document.createElement('b');killer.textContent=killerName;const icon=document.createElement('span');icon.className='kill-weapon';icon.textContent=weaponName==='USP-S'?'◆':'▰';const victim=document.createElement('span');victim.textContent='БОТ';row.append(killer,icon,victim);feed.prepend(row);while(feed.children.length>5)feed.lastElementChild.remove();setTimeout(()=>{row.classList.add('fade');setTimeout(()=>row.remove(),500);},5000);}
+function hudUpdate(){
+  $('#health').textContent=Math.round(health); $('#armor').textContent=Math.round(armor); $('#kills').textContent=aimLabActive?aimLabHits:kills; $('#deaths').textContent=aimLabActive?Math.max(0,aimLabShots-aimLabHits):deaths;
+  $('#ammo').textContent=aimLabActive?'∞':weapon===3?'∞':ammo+' / '+reserve;
+  $('#weaponName').textContent=weaponDefs[weapon].name;
+  $('#timer').textContent=formatTime(matchSeconds);
+  $('#score').textContent=aimLabActive?'AIM LAB':roundsBlue+' : '+roundsRed;$('#round').textContent=aimLabActive?'ТРЕНИРОВКА': 'РАУНД '+roundNumber+' / 24';
+}
+function formatTime(s){const n=Math.max(0,Math.ceil(s));return String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0');}
+const buyItems={
+ gear:[{name:'Бронежилет',price:650,icon:'▰',action:'armor'},{name:'Бронежилет + шлем',price:1000,icon:'⬟',action:'helmet'},{name:'Аптечка',price:500,icon:'+',action:'medkit'}],
+ pistols:[{name:'USP-S',price:200,icon:'◀',action:'usp'},{name:'Glock-18',price:200,icon:'◀',action:'weapon_4'},{name:'Desert Eagle',price:700,icon:'◀',action:'weapon_5'},{name:'Боезапас',price:150,icon:'▤',action:'ammo'}],
+ smg:[{name:'UMP-45',price:1200,icon:'▰',action:'weapon_6'},{name:'MP7',price:1500,icon:'▰',action:'weapon_9'},{name:'P90',price:2350,icon:'▰',action:'weapon_10'}],
+ rifles:[{name:'AK-47',price:2700,icon:'━',action:'ak'},{name:'M4A1-S',price:2900,icon:'━',action:'weapon_7'},{name:'AWP',price:4750,icon:'━',action:'weapon_8'}],
+ grenades:[{name:'Светошумовая граната',price:200,icon:'●',disabled:true},{name:'Дымовая граната',price:300,icon:'●',disabled:true},{name:'Осколочная граната',price:300,icon:'●',disabled:true}]
+};
+const buyMenu=document.querySelector('#buyMenu'),buyGrid=document.querySelector('#buyGrid');
+let buyTab='pistols';
+const shopShapes={
+  'AK-47':'<path d="M12 30h18l7-5h35l9 5h20v7H79l-9 5H42l-8-5H12z"/><path d="M45 42l8 0 4 17-8 0zM75 26l18-3 3 4-17 4z"/>',
+  'M4A1-S':'<path d="M10 31h22l8-5h35l8 5h18v7H79l-7 5H42l-8-5H10z"/><path d="M44 42h9l3 15h-9zM83 28h19v5H83z"/>',
+  'AWP':'<path d="M7 31h25l8-5h43l8 5h13v6H88l-8 5H42l-8-5H7z"/><path d="M45 42h8l4 14h-9zM48 22h28v5H48z"/>',
+  'UMP-45':'<path d="M15 30h18l7-5h28l8 5h18v8H77l-7 5H41l-8-5H15z"/><path d="M45 42h9l3 14h-9z"/>',
+  'MP7':'<path d="M17 29h20l6-5h27l8 5h15v8H77l-7 5H43l-7-5H17z"/><path d="M47 42h8l3 13h-9z"/>',
+  'P90':'<path d="M15 26h70l8 7-8 11H25l-10-7z"/><path d="M45 43h10l4 13H48z"/>',
+  'USP-S':'<path d="M27 29h34l8 4h13v7H69l-8 4H36l-9-5z"/><path d="M40 43h12l3 16H43zM80 31h18v6H80z"/>',
+  'Glock-18':'<path d="M28 29h38l8 5h12v7H71l-8 4H37l-9-5z"/><path d="M41 43h12l3 15H44z"/>',
+  'Desert Eagle':'<path d="M24 27h48l10 7h12v8H76l-8 4H34l-10-6z"/><path d="M42 44h13l4 15H45z"/>'
+};
+let selectedBuyItem=null;
+const buyDescriptions={
+  'USP-S':'Точный стартовый пистолет с глушителем. Подходит для аккуратной стрельбы.','Боезапас':'Пополняет запас патронов для выбранного оружия.','Аптечка':'Восстанавливает здоровье, но не выше 100.',
+  'AK-47':'Мощная автоматическая винтовка. Основное оружие стороны Т.',
+  'Бронежилет':'Защита корпуса от входящего урона.',
+  'Бронежилет + шлем':'Полный комплект защиты головы и корпуса.',
+  'Glock-18':'Стартовый пистолет стороны Т.',
+  'M4A1-S':'Винтовка стороны КТ с глушителем.',
+  'Desert Eagle':'Тяжёлый пистолет с высоким уроном.',
+  'AWP':'Снайперская винтовка для дальних дистанций.'
+};
+function updateBuyPreview(item){
+  selectedBuyItem=item;
+  const shape=shopShapes[item?.name]||'<circle cx="60" cy="36" r="13"/>';
+  $('#buyPreviewSvg').innerHTML='<svg viewBox="0 0 120 70" role="img" aria-label="Изображение '+(item?.name||'предмета')+'"><g fill="currentColor" stroke="#101719" stroke-width="1.5" stroke-linejoin="round">'+shape+'</g></svg>';
+  $('#buyPreviewName').textContent=item?.name||'ВЫБЕРИ ПРЕДМЕТ';
+  $('#buyPreviewCategory').textContent=buyTab==='gear'?'СНАРЯЖЕНИЕ':buyTab==='pistols'?'ПИСТОЛЕТ':buyTab==='rifles'?'ВИНТОВКА':buyTab==='smg'?'ПИСТОЛЕТ-ПУЛЕМЁТ':'ГРАНАТА';
+  $('#buyPreviewType').textContent=item?.disabled?'СКОРО В ИГРЕ':item?.action?'ДОСТУПНО ДЛЯ ПОКУПКИ':'ПРЕДМЕТ';
+  $('#buyPreviewDesc').textContent=buyDescriptions[item?.name]||'Предмет экипировки для матча.';
+  $('#buyPreviewPrice').textContent='$'+(item?.price??0);
+  const stats={
+    'AK-47':['34','30 / 90','ДАЛЬНЯЯ'],'USP-S':['42','12 / 36','СРЕДНЯЯ'],
+    'Glock-18':['25','20 / 120','СРЕДНЯЯ'],'Desert Eagle':['62','7 / 35','ДАЛЬНЯЯ'],
+    'UMP-45':['29','25 / 100','СРЕДНЯЯ'],'MP7':['27','30 / 120','СРЕДНЯЯ'],
+    'P90':['24','50 / 100','СРЕДНЯЯ'],'M4A1-S':['31','25 / 75','ДАЛЬНЯЯ'],
+    'AWP':['90','5 / 30','ДАЛЬНЯЯ'],'Боезапас':['—','ПОПОЛНЕНИЕ','—'],'Аптечка':['+50','—','—']
+  };
+  const stat=stats[item?.name]||['—','—','—'];
+  $('#buyStatDamage').textContent=stat[0];$('#buyStatAmmo').textContent=stat[1];$('#buyStatRange').textContent=stat[2];
+  const purchase=$('#buyPurchase');
+  const activeDef=weaponDefs[weapon];
+  const alreadyFull=(item?.action==='ammo'&&!!ammoPools[weapon]&&!!activeDef&&ammoPools[weapon].reserve>=activeDef.reserve)||(item?.action==='medkit'&&health>=100);
+  purchase.disabled=!item||!!item.disabled||!item.action||money<item.price||buySeconds<=0||alreadyFull;
+  purchase.innerHTML=purchase.disabled?'НЕДОСТУПНО <span>—</span>':'КУПИТЬ <span>↗</span>';
+  document.querySelectorAll('.buy-card').forEach(card=>card.classList.toggle('selected',Number(card.dataset.index)===((buyItems[buyTab]||[]).indexOf(item))));
+}
+function renderBuyMenu(){
+  $('#buyMoney').textContent='$'+money;
+  $('#buyTimer').textContent=formatTime(buySeconds);
+  $('#buyTeamLabel').textContent='СТОРОНА · '+(playerTeam==='blue'?'КТ':'Т');
+  buyGrid.innerHTML='';
+  const items=buyItems[buyTab]||[];
+  items.forEach((item,index)=>{
+    const card=document.createElement('button');
+    const unaffordable=money<item.price;
+    card.className='buy-card';
+    card.dataset.index=String(index);
+    card.disabled=false;
+    card.classList.toggle('coming-soon',!!item.disabled);
+    card.classList.toggle('unaffordable',!item.disabled&&unaffordable);
+    card.setAttribute('aria-label',item.name+' — $'+item.price);
+    const shape=shopShapes[item.name]||'<circle cx="60" cy="36" r="13"/>';
+    card.innerHTML='<span class="slot">'+String(index+1).padStart(2,'0')+'</span><span class="item-name"></span><span class="shop-preview"><svg viewBox="0 0 120 70" role="img" aria-label="Миниатюра"><g fill="currentColor" stroke="#111820" stroke-width="1.5" stroke-linejoin="round">'+shape+'</g></svg></span><span class="price"></span>';
+    card.querySelector('.item-name').textContent=item.name;
+    card.querySelector('.price').textContent='$'+item.price+(unaffordable?' · НЕ ХВАТАЕТ':'');
+    card.addEventListener('click',()=>updateBuyPreview(item));
+    buyGrid.appendChild(card);
+  });
+  const current=items.includes(selectedBuyItem)?selectedBuyItem:(items.find(item=>!item.disabled&&item.action)||items[0]);
+  updateBuyPreview(current||null);
+}
+function saveActiveWeaponAmmo(){
+  if(weapon===3)return;
+  if(!ammoPools[weapon])ammoPools[weapon]={ammo:ammo,reserve:reserve};
+  ammoPools[weapon].ammo=ammo;
+  ammoPools[weapon].reserve=reserve;
+}
+function syncWeaponModels(){
+  akModel.visible=weapon===1;
+  uspModel.visible=weapon===2;
+  for(const [id,model] of Object.entries(extraWeaponModels))model.visible=weapon===Number(id);
+  gun.visible=playerAlive&&weapon!==3;
+  arms.visible=playerAlive;
+  knife.visible=playerAlive&&weapon===3;
+}
+function setWeapon(n){
+  n=Number(n);
+  if(!weaponDefs[n])return;
+  // Switching slots never removes a purchased weapon or grants ownership.
+  if(!aimLabActive&&n!==3&&!ownedWeapons.has(n)){
+    notify('СНАЧАЛА КУПИ ОРУЖИЕ В МАГАЗИНЕ · B');
+    return;
+  }
+  if(weapon!==n&&matchActive)playSound(n===2?'draw_usp':'weapon_switch',.45);
+  saveActiveWeaponAmmo();
+  weapon=n;reloading=false;reloadToken++;if(n!==8)setAwpScope(false);
+  if(n!==3){
+    const def=weaponDefs[n];
+    if(!ammoPools[n])ammoPools[n]={ammo:def.mag,reserve:def.reserve};
+    ammo=ammoPools[n].ammo;
+    reserve=ammoPools[n].reserve;
+  }else{
+    ammo=0;reserve=0;
+  }
+  syncWeaponModels();
+  if(!aimLabActive)window.fableOnlineSend?.({type:'action',action:'weapon',weapon:n});
+  hudUpdate();
+}
+function reload(){
+  const def=weaponDefs[weapon];
+  if(weapon===3||reloading||ammo>=def.mag||reserve<=0||!matchActive)return;
+  reloading=true;const token=++reloadToken;window.fableOnlineSend?.({type:'action',action:'reload',weapon});notify('ПЕРЕЗАРЯДКА');
+  const reloadSounds={1:'reload_ak',4:'reload_glock',5:'reload_deagle',6:'reload_ump45',7:'reload_m4a1s',10:'reload_p90'};
+  const reloadSound=reloadSounds[weapon];
+  if(reloadSound)playSound(reloadSound,.75);
+  setTimeout(()=>{
+    if(token!==reloadToken)return;
+    const count=Math.min(def.mag-ammo,reserve);ammo+=count;reserve-=count;saveActiveWeaponAmmo();reloading=false;hudUpdate();
+  },def.reload);
+}
+function collides(x,z,r=.38){
+  const mapScale=selectedMap==='sandstone'?.78:1;
+  const boundX=selectedMap==='urban'?47.2:38.2*mapScale,boundZ=selectedMap==='urban'?47.2:37.2*mapScale;
+  const minX=-boundX,maxX=boundX,minZ=-boundZ,maxZ=boundZ;
+  if(x<minX+r||x>maxX-r||z<minZ+r||z>maxZ-r)return true;
+  return solids.some(s=>x+r>s.minX&&x-r<s.maxX&&z+r>s.minZ&&z-r<s.maxZ);
+}
+function findBotPath(sx,sz,tx,tz){
+  const cell=1.6,min=-48,count=60,total=count*count;
+  const index=(x,z)=>z*count+x;
+  const coord=(v)=>min+(v+.5)*cell;
+  const sxg=Math.max(0,Math.min(count-1,Math.floor((sx-min)/cell)));
+  const szg=Math.max(0,Math.min(count-1,Math.floor((sz-min)/cell)));
+  const start=index(sxg,szg),parent=new Int32Array(total);parent.fill(-2);
+  const queue=new Int32Array(total);let head=0,tail=0,goal=-1;
+  queue[tail++]=start;parent[start]=-1;
+  const dirs=[[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[1,-1],[-1,1],[1,1]];
+  while(head<tail){
+    const cur=queue[head++],cx=cur%count,cz=Math.floor(cur/count),wx=coord(cx),wz=coord(cz);
+    if(Math.hypot(wx-tx,wz-tz)<=2.35){goal=cur;break;}
+    for(const [ox,oz] of dirs){
+      const nx=cx+ox,nz=cz+oz;if(nx<0||nz<0||nx>=count||nz>=count)continue;
+      const ni=index(nx,nz);if(parent[ni]!==-2)continue;
+      const px=coord(nx),pz=coord(nz);
+      if(collides(px,pz,.43))continue;
+      if(ox&&oz&&(collides(coord(cx+ox),wz,.43)||collides(wx,coord(cz+oz),.43)))continue;
+      parent[ni]=cur;queue[tail++]=ni;
+    }
+  }
+  if(goal<0)return [];
+  const route=[];for(let at=goal;at!==start&&at>=0;at=parent[at])route.push({x:coord(at%count),z:coord(Math.floor(at/count))});
+  route.reverse();return route;
+}
+function respawnPlayer(){
+  const occupied=bots.filter(b=>b.alive&&b.team===playerTeam).map(b=>({x:b.root.position.x,z:b.root.position.z}));
+  const p=chooseSpawn(playerTeam,null,occupied);camera.position.set(p[0],playerSpawnY(p[0],p[1]),p[1]);velocityY=0;grounded=true;health=100;armor=0;
+  playerInvulnerableUntil=performance.now()+2200;hudUpdate();notify('ВОЗРОЖДЕНИЕ');
+}
+function damagePlayer(amount,killerId=null){
+  if(!playerAlive||performance.now()<playerInvulnerableUntil||!matchActive)return;
+  playSound('player_hit',.65);
+  const absorbed=Math.min(armor,amount*.65);
+  armor=Math.round(Math.max(0,armor-absorbed));
+  health=Math.round(Math.max(0,health-(amount-absorbed)));hudUpdate();
+  if(health===0){
+    deaths++;playerAlive=false;spectatorMode=true;
+    playSound('player_death',.55);
+    gun.visible=false;arms.visible=false;knife.visible=false;
+    spectatorBot=bots.find(b=>b.alive&&b.team===playerTeam)||null;
+    notify('ВЫ УБИТЫ — РЕЖИМ НАБЛЮДАТЕЛЯ');
+    window.fableOnlineSend?.({type:'death',killerId});
+    hudUpdate();
+  }
+}
+function killBot(bot){
+  if(!bot.alive)return;bot.alive=false;scene.remove(bot.root);kills++;money+=300;hudUpdate();
+  notify('УБИЙСТВО · +$300');
+  addKillFeed('ВЫ',weaponDefs[weapon]?.name||'AK-47');
+  notify('ПРОТИВНИК УСТРАНЁН');
+  bot.nextRespawn=Infinity;
+}
+function clearShot(from,to){
+  // Проверяем отрезок выстрела по реальным мировым границам всех твёрдых
+  // объектов карты. Box3 учитывает масштаб mapRoot и не зависит от Raycaster.
+  const delta=new THREE.Vector3().subVectors(to,from);
+  const distance=delta.length();
+  if(distance<0.05)return true;
+  const ray=new THREE.Ray(from,delta.multiplyScalar(1/distance));
+  const box=new THREE.Box3();
+  const hitPoint=new THREE.Vector3();
+  for(const solid of solids){
+    const mesh=solid.mesh;
+    mesh.updateWorldMatrix(true,false);
+    box.setFromObject(mesh);
+    if(!box.isEmpty()&&ray.intersectBox(box,hitPoint)){
+      const hitDistance=from.distanceTo(hitPoint);
+      // Не считаем касание самой цели/последних сантиметров препятствием.
+      if(hitDistance>0.08&&hitDistance<distance-0.18)return false;
+    }
+  }
+  return true;
+}
+function shoot(){
+  if((!controls.isLocked&&!touchControlsActive)||!matchActive||matchEnded||!playerAlive||roundFreezeSeconds>0)return;
+  if(aimLabActive){aimLabShoot();return;}
+  const now=performance.now(),def=weaponDefs[weapon];
+  if(now-lastShot<def.delay||reloading)return;
+  lastShot=now;
+  window.fableOnlineSend?.({type:'action',action:'fire'});
+  if(weapon!==3){
+    const rifle=[1,6,7,9,10].includes(weapon),sniper=weapon===8,heavy=weapon===5;
+    recoilKick=Math.min(recoilKick+(sniper?.11:rifle?.075:heavy?.085:.035),.30);
+    recoilSide+=(Math.random()-.5)*(rifle?.035:heavy?.028:.014);
+    recoilRoll+=(Math.random()-.5)*.018;
+    cameraRecoil=Math.min(cameraRecoil+(sniper?.028:rifle?.014:heavy?.018:.006),.16);
+    shotBloom=Math.min(shotBloom+(sniper?.0004:rifle?.0032:heavy?.004:.0012),.025);
+  }
+  if(weapon===3){
+    playSound('knife_swing',.65);
+    const candidates=bots.filter(b=>b.alive&&b.team===enemyTeam);
+    const target=candidates.map(b=>({b,d:camera.position.distanceTo(b.root.position)})).filter(o=>o.d<2.7).sort((a,b)=>a.d-b.d)[0];
+    if(target){target.b.hp=Math.max(0,target.b.hp-GAME_DAMAGE);if(target.b.hp<=0)killBot(target.b);else notify('ПОПАДАНИЕ');}else notify('СЛИШКОМ ДАЛЕКО');
+    knife.rotation.x=-.8;setTimeout(()=>knife.rotation.x=0,130);return;
+  }
+  if(ammo<=0){notify('НЕТ ПАТРОНОВ — НАЖМИ R');return;}
+  const shotSounds={1:'gunshot_ak',2:'gunshot_usp',4:'gunshot_glock',5:'gunshot_deagle',6:'gunshot_ump45',7:'gunshot_m4a1s',10:'gunshot_p90'};
+  const shotSound=shotSounds[weapon];
+  if(shotSound)playSound(shotSound,.72);
+  ammo--;saveActiveWeaponAmmo();hudUpdate();
+  const airbornePenalty=grounded?0:0.03;
+  const spread=def.spread+shotBloom+airbornePenalty;
+  // Randomized shot dispersion grows during sustained fire and settles after a pause.
+  raycaster.setFromCamera(new THREE.Vector2((Math.random()-.5)*spread,(Math.random()-.5)*spread),camera);
+  raycaster.far=140;
+  const parts=[];for(const b of bots)if(b.alive)b.root.traverse(o=>{if(o.isMesh)parts.push(o);});
+  const remoteParts=[];for(const remote of remotePlayers.values())remote.root.traverse(o=>{if(o.isMesh)remoteParts.push(o);});
+  const hits=raycaster.intersectObjects([...parts,...remoteParts,...solids.map(s=>s.mesh)],false);
+  const tracerStart=raycaster.ray.origin.clone();
+  const tracerEnd=hits.length?hits[0].point.clone():tracerStart.clone().add(raycaster.ray.direction.clone().multiplyScalar(140));
+  spawnTracer(tracerStart,tracerEnd,0xffd36a);
+  if(hits.length){
+    const hit=hits[0];
+    const remoteTarget=hit.object.userData.playerId;
+    if(remoteTarget&&remoteTarget!==window.fableOnlinePlayerId){
+      const zone=hit.object===remotePlayers.get(remoteTarget)?.root.children[1]?'head':'body';
+      const damage=weapon===8?100:Math.max(1,Math.round(GAME_DAMAGE*(zone==='head'?2:1)));
+      window.fableOnlineSend?.({type:'action',action:'hit',targetId:remoteTarget,damage,weapon,zone});
+      notify('ПОПАДАНИЕ ПО ИГРОКУ');
+    }
+    const bot=bots.find(b=>b.alive&&b.root.getObjectById(hit.object.id));
+    if(bot){
+      if(bot.team===playerTeam){}
+      else {
+        const zone=hit.object.userData.hitZone||'body';
+        if(zone==='head')playSound('headshot',.32);
+        const zoneMultiplier=zone==='head'?3:zone==='legs'?.75:1;
+        // Все виды оружия используют одинаковый базовый урон; зона попадания даёт общий множитель.
+        const dealt=weapon===8?100:Math.max(1,Math.round(GAME_DAMAGE*zoneMultiplier));
+        bot.hp=Math.max(0,bot.hp-dealt);
+        if(bot.hp<=0)killBot(bot);
+      }
+    }
+  }
+  // Recoil moves the weapon model only; camera orientation remains controlled by mouse input.
+}
+async function startMatch(){
+  if((selectedMap==='custom'||selectedMap==='dust2')){
+    try{notify(selectedMap==='dust2'?'ЗАГРУЗКА CS DUST 2…':'ЗАГРУЗКА ПОЛЬЗОВАТЕЛЬСКОЙ КАРТЫ…');await loadCustomMap();}
+    catch(error){console.error(error);notify('ОШИБКА КАРТЫ: '+error.message);throw error;}
+  }
+  setLoop('menu_music',false);
+  aimLabActive=selectedMap==='aimlab';aimLabShots=0;aimLabHits=0;aimLabLastShot=0;aimLabWeaponIndex=0;
+  kills=0;deaths=0;health=100;armor=0;money=800;buySeconds=aimLabActive?0:15;roundFreezeSeconds=aimLabActive?0:6;hasHelmet=false;resetRoundAmmo(true);setWeapon(aimLabActive?1:2);playerAlive=true;spectatorMode=false;spectatorBot=null;gun.visible=!aimLabActive&&weapon!==3;arms.visible=!aimLabActive;knife.visible=!aimLabActive&&weapon===3;matchSeconds=aimLabActive?3600:100;matchEnded=false;matchActive=true;roundNumber=1;roundsBlue=0;roundsRed=0;
+  camera.rotation.order='YXZ';camera.rotation.set(0,0,0,'YXZ');recoilKick=0;recoilSide=0;recoilRoll=0;cameraRecoil=0;appliedCameraRecoil=0;shotBloom=0;
+  const p=assignRoundSpawns();camera.position.set(p[0],1.7,p[1]);hudUpdate();playSound('round_start',.8);
+  if(aimLabActive){createAimLabPanel();for(const t of aimLabTargets)resetAimLabTarget(t);notify('AIM LAB · ПОПАДАЙ ПО СВЕТЯЩИМСЯ СФЕРАМ');}else{clearAimLabPanel();notify('ЗАКУПКА · СТАРТ ЧЕРЕЗ 6 СЕКУНД');}
+  menu.style.display='none';hud.style.display='block';enterGameplay();
+}
+window.rebornStartMatch=startMatch;
+function onlineApplyRoundEnd(data){
+  if(!isOnlineMatch||!matchActive)return;
+  matchActive=false;onlineTimeoutSent=false;roundsBlue=Number(data.score?.CT)||0;roundsRed=Number(data.score?.T)||0;
+  hudUpdate();playSound('round_lose',.65);notify(data.winner?(data.winner===(playerTeam==='blue'?'CT':'T')?'РАУНД ЗА ВАМИ':'РАУНД ЗА ПРОТИВНИКОМ'):'НИЧЬЯ В РАУНДЕ');
+  if(roundsBlue>=13||roundsRed>=13){endMatch(playerTeam==='blue'?roundsBlue>roundsRed:roundsRed>roundsBlue);return;}
+  if(window.fableOnlineIsHost)setTimeout(()=>window.fableOnlineSend?.({type:'next_round'}),2300);
+}
+function onlineApplyRoundStart(data){
+  if(!isOnlineMatch)return;
+  roundNumber=Number(data.round)||roundNumber+1;roundsBlue=Number(data.score?.CT)||0;roundsRed=Number(data.score?.T)||0;
+  health=100;armor=0;buySeconds=15;roundFreezeSeconds=6;matchSeconds=100;playerAlive=true;spectatorMode=false;spectatorBot=null;onlineTimeoutSent=false;
+  resetRoundAmmo();setWeapon(weapon);gun.visible=weapon!==3;arms.visible=true;knife.visible=weapon===3;
+  const p=assignRoundSpawns();camera.position.set(p[0],1.7,p[1]);playerInvulnerableUntil=performance.now()+1800;matchActive=true;matchEnded=false;hudUpdate();enterGameplay();notify('РАУНД '+roundNumber+' · ЗАКУПКА');
+}
+window.rebornOnlineRoundEnd=onlineApplyRoundEnd;window.rebornOnlineRoundStart=onlineApplyRoundStart;
+function endRound(won){
+  if(isOnlineMatch||!matchActive||matchEnded)return;matchActive=false;
+  if(won){if(playerTeam==='blue')roundsBlue++;else roundsRed++;}else{if(playerTeam==='blue')roundsRed++;else roundsBlue++;}
+  const roundReward=won?2300:1400;money+=roundReward;
+  hudUpdate();playSound(won?'round_win':'round_lose',.8);notify((won?'РАУНД ЗА ВАМИ':'РАУНД ЗА ПРОТИВНИКОМ')+' · +$'+roundReward);
+  if(roundsBlue>=13||roundsRed>=13){endMatch(playerTeam==='blue'?roundsBlue>roundsRed:roundsRed>roundsBlue);return;}
+  roundNumber++;setTimeout(()=>{if(matchEnded)return;health=100;armor=0;buySeconds=15;roundFreezeSeconds=6;resetRoundAmmo();setWeapon(weapon);playerAlive=true;spectatorMode=false;spectatorBot=null;gun.visible=weapon!==3;arms.visible=true;knife.visible=weapon===3;kills=0;matchSeconds=100;const p=assignRoundSpawns();camera.position.set(p[0],1.7,p[1]);playerInvulnerableUntil=performance.now()+1800;matchActive=true;hudUpdate();enterGameplay();notify('ЗАКУПКА · СТАРТ ЧЕРЕЗ 6 СЕКУНД');},2200);
+}
+function endMatch(won){
+  if(matchEnded)return;matchEnded=true;matchActive=false;clearAimLabPanel();playSound(won?'round_win':'round_lose',.9);notify(won?'ПОБЕДА В МАТЧЕ':'ПОРАЖЕНИЕ');
+  setTimeout(()=>{controls.unlock();setLoop('menu_music',true,.35);menu.style.display='grid';$('#menuTitle').textContent=won?'ПОБЕДА':'МАТЧ ОКОНЧЕН';$('#menuText').textContent='Результат: '+kills+' фрагов · '+deaths+' смертей. Нажми, чтобы сыграть ещё раз.';},1200);
+}
+function openExitConfirm(){
+  if(!matchActive||matchEnded||exitConfirmOpen)return;
+  exitConfirmOpen=true;pauseMenuOpen=true;mouseFireHeld=false;touchFireHeld=false;
+  move.forward=move.back=move.left=move.right=move.shift=move.crouch=false;
+  const dialog=$('#exitConfirm');dialog.classList.add('visible');dialog.setAttribute('aria-hidden','false');
+  if(controls.isLocked)controls.unlock();
+}
+function closeExitConfirm(){
+  if(!exitConfirmOpen)return;
+  exitConfirmOpen=false;pauseMenuOpen=false;
+  const dialog=$('#exitConfirm');dialog.classList.remove('visible');dialog.setAttribute('aria-hidden','true');
+  if(matchActive&&!matchEnded&&playerAlive)enterGameplay();
+}
+function confirmExitMatch(){
+  exitConfirmOpen=false;pauseMenuOpen=false;matchActive=false;matchEnded=true;clearAimLabPanel();buyMenuOpen=false;
+  $('#exitConfirm').classList.remove('visible');$('#exitConfirm').setAttribute('aria-hidden','true');
+  $('#buyMenu').classList.remove('open');$('#buyMenu').setAttribute('aria-hidden','true');
+  controls.unlock();setLoop('menu_music',true,.35);hud.style.display='none';menu.style.display='grid';
+  $('#menuTitle').innerHTML='МАТЧ <em>ЗАВЕРШЁН</em>';
+  $('#menuText').textContent='Ты покинул матч. Нажми «Играть», чтобы начать новый.';
+  
+}
+$('#exitContinue').addEventListener('click',closeExitConfirm);
+$('#exitLeave').addEventListener('click',confirmExitMatch);
+$('#pauseSettings').addEventListener('click',()=>{
+  const modal=$('#settingsModal');
+  modal.classList.add('visible');modal.setAttribute('aria-hidden','false');
+});
+
+controls.addEventListener('lock',()=>{setLoop('menu_music',false);menu.style.display='none';hud.style.display='block';});
+controls.addEventListener('unlock',()=>{setLoop('footsteps',false);if(buyMenuOpen||exitConfirmOpen)return;if(!matchEnded&&!matchActive){leaveGameplayTouchUI();setLoop('menu_music',true,.35);menu.style.display='grid';hud.style.display='none';}});
+addEventListener('keydown',e=>{
+  if(e.code==='F6'){if(!e.repeat)toggleSpawnEditor();return;}
+  if(spawnEditorActive)return;
+  if(e.code==='KeyW')move.forward=true;if(e.code==='KeyS')move.back=true;
+  if(e.code==='KeyA')move.left=true;if(e.code==='KeyD')move.right=true;
+  if(e.code==='ShiftLeft'||e.code==='ShiftRight')move.shift=true;
+  if(e.code==='KeyC')move.crouch=true;
+  if(e.code==='Space'&&grounded&&controls.isLocked&&roundFreezeSeconds<=0){playSound('jump',.55);velocityY=6.2;grounded=false;}
+  if(e.code==='KeyB'){if(buyMenuOpen)closeBuyMenu();else openBuyMenu();return;}
+  if(e.code==='Escape'&&buyMenuOpen){e.preventDefault();closeBuyMenu();return;}
+  if(e.code==='Escape'&&matchActive&&!matchEnded){e.preventDefault();e.stopImmediatePropagation();openExitConfirm();return;}
+  if(e.code==='KeyR')reload();
+  if(e.code==='KeyF'&&controls.isLocked&&matchActive&&playerAlive&&!buyMenuOpen&&inspectTimer<=0)inspectTimer=1.15;
+  if(e.code==='Digit1')setWeapon(1);
+  if(e.code==='Digit2')setWeapon(2);if(e.code==='Digit3')setWeapon(3);
+  if(e.code==='Digit4')setWeapon(4);if(e.code==='Digit5')setWeapon(5);
+  if(e.code==='Digit6')setWeapon(6);if(e.code==='Digit7')setWeapon(7);if(e.code==='Digit8')setWeapon(8);
+  if(e.code==='Digit9')setWeapon(9);if(e.code==='Digit0')setWeapon(10);
+});
+addEventListener('keyup',e=>{
+  if(e.code==='KeyW')move.forward=false;if(e.code==='KeyS')move.back=false;
+  if(e.code==='KeyA')move.left=false;if(e.code==='KeyD')move.right=false;
+  if(e.code==='ShiftLeft'||e.code==='ShiftRight')move.shift=false;
+  if(e.code==='KeyC')move.crouch=false;
+});
+addEventListener('mousedown',e=>{
+  if(e.button===2){if(weapon===8)setAwpScope(true);return;}
+  if(e.button!==0)return;
+  mouseFireHeld=true;
+  shoot();
+});
+addEventListener('mouseup',e=>{if(e.button===0)mouseFireHeld=false;if(e.button===2)setAwpScope(false);});
+addEventListener('blur',()=>{mouseFireHeld=false;});
+document.addEventListener('pointerlockchange',()=>{if(!controls.isLocked)mouseFireHeld=false;});
+function updateBots(dt,now){
+  if(roundFreezeSeconds>0)return;
+  const living=bots.filter(b=>b.alive);
+  // Solid body separation: resolve overlap several times before AI movement.
+  const bodyGap=1.02;
+  for(let pass=0;pass<3;pass++){
+    for(let i=0;i<living.length;i++)for(let j=i+1;j<living.length;j++){
+      const a=living[i].root.position,b=living[j].root.position;
+      let dx=b.x-a.x,dz=b.z-a.z,d=Math.hypot(dx,dz);
+      if(d>=bodyGap)continue;
+      if(d<.001){dx=(i%2?1:-1);dz=(j%2?1:-1);d=Math.hypot(dx,dz);}
+      const overlap=bodyGap-d,ux=dx/d,uz=dz/d;
+      const ax=a.x-ux*overlap*.5,az=a.z-uz*overlap*.5;
+      const bx=b.x+ux*overlap*.5,bz=b.z+uz*overlap*.5;
+      const canA=!collides(ax,az,.42),canB=!collides(bx,bz,.42);
+      if(canA&&canB){a.x=ax;a.z=az;b.x=bx;b.z=bz;}
+      else if(canA){a.x-=ux*overlap;a.z-=uz*overlap;}
+      else if(canB){b.x+=ux*overlap;b.z+=uz*overlap;}
+    }
+  }
+  for(const bot of bots){
+    if(!bot.alive)continue;
+    const pos=bot.root.position;
+    let target=null,dist=Infinity;
+    if(bot.team!==playerTeam){
+      if(playerAlive){
+        target={position:camera.position,isPlayer:true};
+        dist=Math.hypot(camera.position.x-pos.x,camera.position.z-pos.z);
+      }
+      for(const ally of living){
+        if(!ally.alive||ally.team!==playerTeam)continue;
+        const d=Math.hypot(ally.root.position.x-pos.x,ally.root.position.z-pos.z);
+        if(d<dist){dist=d;target={position:ally.root.position,bot:ally};}
+      }
+    }else{
+      // CT teammates hunt only red-team bots; never treat the player as an enemy or follow target.
+      for(const enemy of living){
+        if(enemy===bot||!enemy.alive||enemy.team===bot.team)continue;
+        const d=Math.hypot(enemy.root.position.x-pos.x,enemy.root.position.z-pos.z);
+        if(d<dist){dist=d;target={position:enemy.root.position,bot:enemy};}
+      }
+    }
+    // Цель каждый кадр выбирается по ближайшему противнику; фиксированных маршрутных точек нет.
+    bot.phase+=dt*7;
+    const combatRange=40;
+    const movingBot=dist>combatRange;
+    if(bot.mixer){bot.mixer.update(dt);setTeamCharacterAnimation(bot,movingBot?'run':'idle');}
+    const stride=movingBot?Math.sin(bot.phase)*.52:0;
+    bot.legs[0].rotation.x=stride;bot.legs[1].rotation.x=-stride;
+    bot.feet[0].rotation.x=-stride*.42;bot.feet[1].rotation.x=stride*.42;
+    bot.arms[0].rotation.x=-stride*.48;bot.arms[1].rotation.x=stride*.48;
+    bot.torso.position.y=1.28+(movingBot?Math.abs(Math.sin(bot.phase*2))*.035:0);
+    bot.chest.position.y=1.42+(movingBot?Math.abs(Math.sin(bot.phase*2))*.035:0);
+    bot.head.position.y=1.88+(movingBot?Math.abs(Math.sin(bot.phase*2))*.035:0);
+    if(!target)continue;
+    const dx=target.position.x-pos.x,dz=target.position.z-pos.z,d=Math.hypot(dx,dz);
+    // Rebuild a compact grid route when needed; target motion alone does not force a full search every frame.
+    if(now>bot.pathAt||!bot.path.length||!bot.pathTarget||Math.hypot(target.position.x-bot.pathTarget.x,target.position.z-bot.pathTarget.z)>2.2){
+      bot.path=findBotPath(pos.x,pos.z,target.position.x,target.position.z);
+      bot.pathTarget={x:target.position.x,z:target.position.z};bot.pathCursor=0;bot.pathAt=now+620+(bot.index%4)*75;
+    }
+    while(bot.pathCursor<bot.path.length&&Math.hypot(bot.path[bot.pathCursor].x-pos.x,bot.path[bot.pathCursor].z-pos.z)<1.05)bot.pathCursor++;
+    const waypoint=bot.path[bot.pathCursor]||target.position;
+    const moveDx=waypoint.x-pos.x,moveDz=waypoint.z-pos.z;
+    bot.root.rotation.y=Math.atan2(dx,dz);
+    const muzzle=pos.clone().add(new THREE.Vector3(Math.sin(bot.root.rotation.y)*.48,1.55,Math.cos(bot.root.rotation.y)*.48));
+    const aim=target.position.clone?target.position.clone():new THREE.Vector3(target.position.x,1.25,target.position.z);
+    aim.y=target.isPlayer?camera.position.y:1.25;
+    const hasSight=clearShot(muzzle,aim);
+    if(d>combatRange||!hasSight){
+      const waypointDistance=Math.hypot(moveDx,moveDz);
+      const step=Math.min(4.6*dt,Math.max(.12,waypointDistance-.48));
+      const baseAngle=Math.atan2(moveDx,moveDz);
+      if(now>(bot.nextThink||0)){
+        bot.nextThink=now+850+Math.random()*900;
+        bot.pathBias=Math.random()<.5?-1:1;
+      }
+      // Бот сам выбирает направление обхода: проверяет несколько углов,
+      // избегает стен и союзников, но продолжает двигаться к выбранному врагу.
+      const bias=bot.pathBias||1;
+      const offsets=[0,bias*.42,-bias*.42,bias*.88,-bias*.88,bias*1.35,-bias*1.35,bias*2.05,-bias*2.05,bias*2.7,-bias*2.7,Math.PI];
+      let best=null,bestScore=Infinity;
+      for(const offset of offsets){
+        const angle=baseAngle+offset;
+        const vx=Math.sin(angle),vz=Math.cos(angle);
+        const nx=pos.x+vx*step,nz=pos.z+vz*step;
+        if(collides(nx,nz,.38))continue;
+        let crowdPenalty=0,blocked=false;
+        for(const other of living){
+          if(other===bot||!other.alive)continue;
+          const od=Math.hypot(nx-other.root.position.x,nz-other.root.position.z);
+          const current=Math.hypot(pos.x-other.root.position.x,pos.z-other.root.position.z);
+          if(od<1.02&&(current>=1.02||od<current-.005)){blocked=true;break;}
+          if(od<1.35)crowdPenalty+=(1.35-od)*1.8;
+        }
+        if(blocked)continue;
+        const remaining=Math.hypot(waypoint.x-nx,waypoint.z-nz);
+        const score=remaining+Math.abs(offset)*.38+crowdPenalty+Math.random()*.035;
+        if(score<bestScore){bestScore=score;best=[nx,nz];}
+      }
+      if(best){pos.x=best[0];pos.z=best[1];}
+      else{
+        bot.path=[];bot.pathAt=0;bot.pathBias=-(bot.pathBias||1);
+        const angle=baseAngle+(bot.pathBias||1)*Math.PI/2;
+        const nx=pos.x+Math.sin(angle)*step,nz=pos.z+Math.cos(angle)*step;
+        const teammateClear=living.every(other=>other===bot||!other.alive||Math.hypot(nx-other.root.position.x,nz-other.root.position.z)>=1.02);
+        if(!collides(nx,nz,.42)&&teammateClear)pos.set(nx,0,nz);
+      }
+      const moved=Math.hypot(pos.x-bot.lastX,pos.z-bot.lastZ);
+      if(moved<.025)bot.stuckTime=(bot.stuckTime||0)+dt;else bot.stuckTime=0;
+      bot.lastX=pos.x;bot.lastZ=pos.z;
+      if(bot.stuckTime>.72){bot.path=[];bot.pathAt=0;bot.pathCursor=0;bot.pathBias=-(bot.pathBias||1);bot.stuckTime=0;bot.nextThink=0;}
+    }else if(hasSight&&now>bot.nextShot){
+      bot.nextShot=now+(bot.team==='blue'?520:560)+Math.random()*260;
+      const hitChance=Math.max(.24,Math.min(.72,.76-d*.012));
+      const hit=Math.random()<hitChance;
+      const missSpread=hit?0:Math.max(.7,d*.075);
+      const tracerEnd=aim.clone();
+      if(!hit){
+        tracerEnd.x+=(Math.random()-.5)*missSpread*2;
+        tracerEnd.y+=(Math.random()-.5)*missSpread*.65;
+        tracerEnd.z+=(Math.random()-.5)*missSpread*2;
+      }
+      spawnTracer(muzzle,tracerEnd,bot.team==='blue'?0x62c8ff:0xff694f);
+      playSound('gunshot_ak',.22);
+      if(hit&&target.isPlayer&&bot.team===enemyTeam)damagePlayer(GAME_DAMAGE);
+      else if(hit&&target.bot&&target.bot.alive){
+        target.bot.hp=Math.max(0,target.bot.hp-GAME_DAMAGE);
+        if(target.bot.hp<=0){
+          target.bot.alive=false;scene.remove(target.bot.root);target.bot.nextRespawn=Infinity;
+          addKillFeed(bot.team==='blue'?'СОЮЗНИК':'ПРОТИВНИК',bot.weaponName);
+        }
+      }
+    }
+  }
+  // A dead player spectates a surviving CT teammate until the round is decided.
+  if(spectatorMode){
+    if(!spectatorBot||!spectatorBot.alive)spectatorBot=bots.find(b=>b.alive&&b.team===playerTeam)||null;
+    if(spectatorBot){
+      const p=spectatorBot.root.position, a=spectatorBot.root.rotation.y;
+      camera.position.set(p.x-Math.sin(a)*3.2,2.25,p.z-Math.cos(a)*3.2);
+      camera.lookAt(p.x,1.35,p.z);
+    }
+  }
+  const alliesAlive=bots.some(b=>b.alive&&b.team===playerTeam);
+  const enemiesAlive=bots.some(b=>b.alive&&b.team===enemyTeam);
+  if(!enemiesAlive)endRound(true);
+  else if(!alliesAlive&&!playerAlive)endRound(false);
+}
+let previous=performance.now(),hudClock=0;
+function animate(now){
+  requestAnimationFrame(animate);
+  const dt=Math.min((now-previous)/1000,.04);previous=now;
+  if(pauseMenuOpen){renderer.render(scene,camera);return;}
+  updateOnlinePlayers(dt,now);
+  onlineStateClock+=dt;
+  if(onlineStateClock>=.08){
+    onlineStateClock=0;
+    if(matchActive&&!matchEnded&&playerAlive&&!aimLabActive){
+      window.fableOnlineSend?.({type:'state',x:camera.position.x,y:camera.position.y,z:camera.position.z,yaw:camera.rotation.y,pitch:camera.rotation.x,moving:move.forward||move.back||move.left||move.right,eyeHeight:move.crouch?1.12:1.7,crouching:move.crouch,grounded,weapon,health,armor,ammo,reserve,alive:playerAlive});
+    }
+  }
+  if(matchActive&&roundFreezeSeconds>0){
+    roundFreezeSeconds=Math.max(0,roundFreezeSeconds-dt);
+    buySeconds=Math.max(0,buySeconds-dt);
+    if(buyMenuOpen)$('#buyTimer').textContent=formatTime(buySeconds);
+    if(roundFreezeSeconds===0){notify('БОЙ НАЧАЛСЯ');}
+  }else if(matchActive&&buySeconds>0){buySeconds=Math.max(0,buySeconds-dt);if(buyMenuOpen)$('#buyTimer').textContent=formatTime(buySeconds);}
+  if(matchActive&&buySeconds<=0&&buyMenuOpen){closeBuyMenu();notify('ВРЕМЯ ПОКУПКИ ЗАКОНЧИЛОСЬ');}
+  if(aimLabActive&&matchActive&&!matchEnded)updateAimLabTargets(now);
+  if(!spawnEditorActive&&(controls.isLocked||touchControlsActive)&&matchActive&&!matchEnded&&roundFreezeSeconds<=0){
+    const forward=Number(move.forward)-Number(move.back),side=Number(move.right)-Number(move.left);
+    const movingInput=forward!==0||side!==0;
+    const targetMoveBlend=playerAlive&&movingInput?1:0;
+    playerMoveBlend+=(targetMoveBlend-playerMoveBlend)*Math.min(1,dt*(targetMoveBlend?10:7));
+    const speed=(move.crouch?3.1:(move.shift?7.8:5.2))*dt;
+    const len=Math.hypot(forward,side)||1;
+    if(playerAlive){
+      const oldX=camera.position.x,oldZ=camera.position.z;
+      const moving=movingInput;
+      setLoop('footsteps',moving,.32);
+      if(forward)controls.moveForward(forward/len*speed);
+      if(side)controls.moveRight(side/len*speed);
+      if(collides(camera.position.x,oldZ))camera.position.x=oldX;
+      if(collides(camera.position.x,camera.position.z))camera.position.z=oldZ;
+      velocityY-=16*dt;camera.position.y+=velocityY*dt;
+      const floorEye=((selectedMap==='custom'||selectedMap==='dust2')||selectedMap==='dust2'?customMapGroundY(camera.position.x,camera.position.z):0)+(move.crouch?1.12:1.7);
+      if(camera.position.y<floorEye){camera.position.y=floorEye;velocityY=0;grounded=true;}
+      if(grounded)camera.position.y+=(floorEye-camera.position.y)*Math.min(1,dt*16);
+      if(grounded&&moving)playerWalkPhase+=dt*(move.shift?13:move.crouch?6:9);
+      playerStrafeLean+=(side*.035-playerStrafeLean)*Math.min(1,dt*8);
+    }
+    if((mouseFireHeld||touchFireHeld)&&playerAlive)shoot();
+    if(!playerAlive||(!forward&&!side))setLoop('footsteps',false);
+    if(!aimLabActive)updateBots(dt,now);matchSeconds-=dt;
+    if(matchSeconds<=0){if(aimLabActive){matchSeconds=3600;}else if(isOnlineMatch){if(window.fableOnlineIsHost&&!onlineTimeoutSent){onlineTimeoutSent=true;window.fableOnlineSend?.({type:'round_timeout'});}}else endRound(bots.filter(b=>b.alive&&b.team===playerTeam).length+(playerAlive?1:0)>bots.filter(b=>b.alive&&b.team===enemyTeam).length);}
+    // Weapon sway is cosmetic; the camera is never rotated by the firing animation.
+    recoilKick=Math.max(0,recoilKick-dt*(weapon===1?1.15:1.7));
+    recoilSide*=Math.max(0,1-dt*9);recoilRoll*=Math.max(0,1-dt*10);
+    cameraRecoil=Math.max(0,cameraRecoil-dt*.055);shotBloom=Math.max(0,shotBloom-dt*.012);
+    const recoilDelta=cameraRecoil-appliedCameraRecoil;
+    camera.rotation.x=clamp(camera.rotation.x+recoilDelta,-1.35,1.35);appliedCameraRecoil=cameraRecoil;
+    const walkWave=Math.sin(playerWalkPhase),walkDouble=Math.sin(playerWalkPhase*2);
+    const moveBob=playerMoveBlend*(move.crouch ? .012 : .026);
+    const jumpOffset=grounded?0:clamp((camera.position.y-(move.crouch?1.12:1.7))*.035,-.035,.045);
+    gun.position.y=-.12+walkDouble*moveBob*.55+Math.sin(now*.004)*.002-recoilKick*.62-jumpOffset;
+    gun.position.z=recoilKick*.9+Math.abs(walkWave)*playerMoveBlend*.025;
+    gun.position.x=.1+walkWave*moveBob*.45+recoilSide;
+    gun.rotation.x=-recoilKick*1.35+walkDouble*playerMoveBlend*.018;
+    gun.rotation.y=walkWave*playerMoveBlend*.018;
+    gun.rotation.z=recoilRoll-playerStrafeLean*.42+walkWave*playerMoveBlend*.012;
+    arms.position.set(playerStrafeLean*.18,move.crouch?-.10:0,Math.abs(walkWave)*playerMoveBlend*.018);
+    arms.rotation.set(walkDouble*playerMoveBlend*.012,-playerStrafeLean*.18,playerStrafeLean*.65+walkWave*playerMoveBlend*.012);
+    if(inspectTimer>0){
+      inspectTimer=Math.max(0,inspectTimer-dt);
+      const p=1-inspectTimer/1.15;
+      const wave=Math.sin(Math.PI*p);
+      if(weapon===3){
+        knife.rotation.y=wave*.72;
+        knife.rotation.x=-wave*.38;
+        knife.position.y=wave*.12;
+      }else{
+        gun.rotation.y=wave*.62;
+        gun.rotation.x+=wave*.18;
+        gun.rotation.z+=wave*.12;
+        gun.position.x+=wave*.22;
+        gun.position.y+=wave*.10;
+        gun.position.z-=wave*.18;
+      }
+    }else{
+      knife.rotation.set(0,0,0);
+      knife.position.y=0;
+      gun.rotation.y=0;
+    }
+    hudClock+=dt;if(hudClock>.25){hudClock=0;$('#timer').textContent=formatTime(matchSeconds);}
+  }
+  renderer.render(scene,camera);
+}
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();if(renderer.domElement.parentElement===menuCharacterStage)sizeMenuCharacterView();else{renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio||1,touchControlsActive?1:1.25));}});
+hudUpdate();requestAnimationFrame(animate);
+
+
+function purchaseItem(item){
+  if(!buyMenuOpen||!matchActive||item.disabled||buySeconds<=0){
+    $('#buyMessage').textContent='Покупка сейчас недоступна';return;
+  }
+  if(money<item.price){
+    $('#buyMessage').textContent='Не хватает $'+(item.price-money)+' для покупки';return;
+  }
+  if(item.action==='armor'){armor=100;hasHelmet=false;}
+  else if(item.action==='helmet'){armor=100;hasHelmet=true;}
+  else if(item.action==='ak'){
+    ownedWeapons.add(1);persistOwnedWeapons();ammoPools[1]={ammo:30,reserve:90};setWeapon(1);
+  }
+  else if(item.action==='usp'){
+    ownedWeapons.add(2);persistOwnedWeapons();ammoPools[2]={ammo:12,reserve:36};setWeapon(2);
+  }
+  else if(item.action.startsWith('weapon_')){
+    const id=Number(item.action.slice(7)),def=weaponDefs[id];
+    if(!def){ $('#buyMessage').textContent='Оружие пока недоступно';return; }
+    ownedWeapons.add(id);persistOwnedWeapons();ammoPools[id]={ammo:def.mag,reserve:def.reserve};setWeapon(id);
+  }
+  else if(item.action==='ammo'){
+    const pool=ammoPools[weapon],def=weaponDefs[weapon];
+    if(!pool||!def||weapon===3){$('#buyMessage').textContent='Для этого предмета нет боезапаса';return;}
+    if(pool.reserve>=def.reserve){$('#buyMessage').textContent='Запас патронов уже полный';return;}
+    pool.reserve=def.reserve;reserve=pool.reserve;ammo=pool.ammo;
+  }
+  else if(item.action==='medkit'){if(health>=100){$('#buyMessage').textContent='Здоровье уже полное';return;}health=Math.min(100,health+50);}
+  else {$('#buyMessage').textContent='Этот предмет пока не добавлен в игру';return;}
+  money-=item.price;playSound('weapon_buy',.65);
+  $('#buyMessage').textContent='КУПЛЕНО: '+item.name;
+  hudUpdate();renderBuyMenu();
+}
+function openBuyMenu(){
+  if(!matchActive||matchEnded||buySeconds<=0||!playerAlive||buyMenuOpen)return;
+  buyMenuOpen=true;buyMenu.classList.add('open');buyMenu.setAttribute('aria-hidden','false');
+  renderBuyMenu();controls.unlock();menu.style.display='none';hud.style.display='block';
+}
+function closeBuyMenu(){
+  if(!buyMenuOpen)return;
+  buyMenuOpen=false;buyMenu.classList.remove('open');buyMenu.setAttribute('aria-hidden','true');
+  if(matchActive&&!matchEnded&&playerAlive)controls.lock();
+}
+document.querySelector('#buyClose').addEventListener('click',closeBuyMenu);
+document.querySelector('#buyShortcut').addEventListener('click',openBuyMenu);
+document.addEventListener('click',event=>{if(event.target.closest('button'))playSound('menu_click',.3);});
+document.querySelectorAll('.buy-tabs button').forEach(button=>button.addEventListener('click',()=>{
+  buyTab=button.dataset.tab;document.querySelectorAll('.buy-tabs button').forEach(b=>b.classList.toggle('active',b===button));selectedBuyItem=null;renderBuyMenu();
+}));
+document.querySelector('#buyPurchase').addEventListener('click',()=>{if(selectedBuyItem)purchaseItem(selectedBuyItem);});
++MAX_MONEY;
+  $('#buyTimer').textContent=formatTime(buySeconds);
+  $('#buyTeamLabel').textContent='СТОРОНА · '+(playerTeam==='blue'?'КТ':'Т');
+  buyGrid.innerHTML='';
+  const items=buyItems[buyTab]||[];
+  items.forEach((item,index)=>{
+    const card=document.createElement('button');
+    const unaffordable=money<item.price;
+    card.className='buy-card';
+    card.dataset.index=String(index);
+    card.disabled=false;
+    card.classList.toggle('coming-soon',!!item.disabled);
+    card.classList.toggle('unaffordable',!item.disabled&&unaffordable);
+    card.setAttribute('aria-label',item.name+' — $'+item.price);
+    const shape=shopShapes[item.name]||'<circle cx="60" cy="36" r="13"/>';
+    card.innerHTML='<span class="slot">'+String(index+1).padStart(2,'0')+'</span><span class="item-name"></span><span class="shop-preview"><svg viewBox="0 0 120 70" role="img" aria-label="Миниатюра"><g fill="currentColor" stroke="#111820" stroke-width="1.5" stroke-linejoin="round">'+shape+'</g></svg></span><span class="price"></span>';
+    card.querySelector('.item-name').textContent=item.name;
+    card.querySelector('.price').textContent='$'+item.price+(unaffordable?' · НЕ ХВАТАЕТ':'');
+    card.addEventListener('click',()=>updateBuyPreview(item));
+    buyGrid.appendChild(card);
+  });
+  const current=items.includes(selectedBuyItem)?selectedBuyItem:(items.find(item=>!item.disabled&&item.action)||items[0]);
+  updateBuyPreview(current||null);
+}
+function saveActiveWeaponAmmo(){
+  if(weapon===3)return;
+  if(!ammoPools[weapon])ammoPools[weapon]={ammo:ammo,reserve:reserve};
+  ammoPools[weapon].ammo=ammo;
+  ammoPools[weapon].reserve=reserve;
+}
+function syncWeaponModels(){
+  akModel.visible=weapon===1;
+  uspModel.visible=weapon===2;
+  for(const [id,model] of Object.entries(extraWeaponModels))model.visible=weapon===Number(id);
+  gun.visible=playerAlive&&weapon!==3;
+  arms.visible=playerAlive;
+  knife.visible=playerAlive&&weapon===3;
+}
+function setWeapon(n){
+  n=Number(n);
+  if(!weaponDefs[n])return;
+  // Switching slots never removes a purchased weapon or grants ownership.
+  if(!aimLabActive&&n!==3&&!ownedWeapons.has(n)){
+    notify('СНАЧАЛА КУПИ ОРУЖИЕ В МАГАЗИНЕ · B');
+    return;
+  }
+  if(weapon!==n&&matchActive)playSound(n===2?'draw_usp':'weapon_switch',.45);
+  saveActiveWeaponAmmo();
+  weapon=n;reloading=false;reloadToken++;if(n!==8)setAwpScope(false);
+  if(n!==3){
+    const def=weaponDefs[n];
+    if(!ammoPools[n])ammoPools[n]={ammo:def.mag,reserve:def.reserve};
+    ammo=ammoPools[n].ammo;
+    reserve=ammoPools[n].reserve;
+  }else{
+    ammo=0;reserve=0;
+  }
+  syncWeaponModels();
+  if(!aimLabActive)window.fableOnlineSend?.({type:'action',action:'weapon',weapon:n});
+  hudUpdate();
+}
+function reload(){
+  const def=weaponDefs[weapon];
+  if(weapon===3||reloading||ammo>=def.mag||reserve<=0||!matchActive)return;
+  reloading=true;const token=++reloadToken;window.fableOnlineSend?.({type:'action',action:'reload',weapon});notify('ПЕРЕЗАРЯДКА');
+  const reloadSounds={1:'reload_ak',4:'reload_glock',5:'reload_deagle',6:'reload_ump45',7:'reload_m4a1s',10:'reload_p90'};
+  const reloadSound=reloadSounds[weapon];
+  if(reloadSound)playSound(reloadSound,.75);
+  setTimeout(()=>{
+    if(token!==reloadToken)return;
+    const count=Math.min(def.mag-ammo,reserve);ammo+=count;reserve-=count;saveActiveWeaponAmmo();reloading=false;hudUpdate();
+  },def.reload);
+}
+function collides(x,z,r=.38){
+  const mapScale=selectedMap==='sandstone'?.78:1;
+  const boundX=selectedMap==='urban'?47.2:38.2*mapScale,boundZ=selectedMap==='urban'?47.2:37.2*mapScale;
+  const minX=-boundX,maxX=boundX,minZ=-boundZ,maxZ=boundZ;
+  if(x<minX+r||x>maxX-r||z<minZ+r||z>maxZ-r)return true;
+  return solids.some(s=>x+r>s.minX&&x-r<s.maxX&&z+r>s.minZ&&z-r<s.maxZ);
+}
+function findBotPath(sx,sz,tx,tz){
+  const cell=1.6,min=-48,count=60,total=count*count;
+  const index=(x,z)=>z*count+x;
+  const coord=(v)=>min+(v+.5)*cell;
+  const sxg=Math.max(0,Math.min(count-1,Math.floor((sx-min)/cell)));
+  const szg=Math.max(0,Math.min(count-1,Math.floor((sz-min)/cell)));
+  const start=index(sxg,szg),parent=new Int32Array(total);parent.fill(-2);
+  const queue=new Int32Array(total);let head=0,tail=0,goal=-1;
+  queue[tail++]=start;parent[start]=-1;
+  const dirs=[[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[1,-1],[-1,1],[1,1]];
+  while(head<tail){
+    const cur=queue[head++],cx=cur%count,cz=Math.floor(cur/count),wx=coord(cx),wz=coord(cz);
+    if(Math.hypot(wx-tx,wz-tz)<=2.35){goal=cur;break;}
+    for(const [ox,oz] of dirs){
+      const nx=cx+ox,nz=cz+oz;if(nx<0||nz<0||nx>=count||nz>=count)continue;
+      const ni=index(nx,nz);if(parent[ni]!==-2)continue;
+      const px=coord(nx),pz=coord(nz);
+      if(collides(px,pz,.43))continue;
+      if(ox&&oz&&(collides(coord(cx+ox),wz,.43)||collides(wx,coord(cz+oz),.43)))continue;
+      parent[ni]=cur;queue[tail++]=ni;
+    }
+  }
+  if(goal<0)return [];
+  const route=[];for(let at=goal;at!==start&&at>=0;at=parent[at])route.push({x:coord(at%count),z:coord(Math.floor(at/count))});
+  route.reverse();return route;
+}
+function respawnPlayer(){
+  const occupied=bots.filter(b=>b.alive&&b.team===playerTeam).map(b=>({x:b.root.position.x,z:b.root.position.z}));
+  const p=chooseSpawn(playerTeam,null,occupied);camera.position.set(p[0],playerSpawnY(p[0],p[1]),p[1]);velocityY=0;grounded=true;health=100;armor=0;
+  playerInvulnerableUntil=performance.now()+2200;hudUpdate();notify('ВОЗРОЖДЕНИЕ');
+}
+function damagePlayer(amount,killerId=null){
+  if(!playerAlive||performance.now()<playerInvulnerableUntil||!matchActive)return;
+  playSound('player_hit',.65);
+  const absorbed=Math.min(armor,amount*.65);
+  armor=Math.round(Math.max(0,armor-absorbed));
+  health=Math.round(Math.max(0,health-(amount-absorbed)));hudUpdate();
+  if(health===0){
+    deaths++;playerAlive=false;spectatorMode=true;
+    playSound('player_death',.55);
+    gun.visible=false;arms.visible=false;knife.visible=false;
+    spectatorBot=bots.find(b=>b.alive&&b.team===playerTeam)||null;
+    notify('ВЫ УБИТЫ — РЕЖИМ НАБЛЮДАТЕЛЯ');
+    window.fableOnlineSend?.({type:'death',killerId});
+    hudUpdate();
+  }
+}
+function killBot(bot){
+  if(!bot.alive)return;bot.alive=false;scene.remove(bot.root);kills++;awardKillReward(bot.team);
+  addKillFeed('ВЫ',weaponDefs[weapon]?.name||'AK-47');
+  notify('ПРОТИВНИК УСТРАНЁН');
+  bot.nextRespawn=Infinity;
+}
+function clearShot(from,to){
+  // Проверяем отрезок выстрела по реальным мировым границам всех твёрдых
+  // объектов карты. Box3 учитывает масштаб mapRoot и не зависит от Raycaster.
+  const delta=new THREE.Vector3().subVectors(to,from);
+  const distance=delta.length();
+  if(distance<0.05)return true;
+  const ray=new THREE.Ray(from,delta.multiplyScalar(1/distance));
+  const box=new THREE.Box3();
+  const hitPoint=new THREE.Vector3();
+  for(const solid of solids){
+    const mesh=solid.mesh;
+    mesh.updateWorldMatrix(true,false);
+    box.setFromObject(mesh);
+    if(!box.isEmpty()&&ray.intersectBox(box,hitPoint)){
+      const hitDistance=from.distanceTo(hitPoint);
+      // Не считаем касание самой цели/последних сантиметров препятствием.
+      if(hitDistance>0.08&&hitDistance<distance-0.18)return false;
+    }
+  }
+  return true;
+}
+function shoot(){
+  if((!controls.isLocked&&!touchControlsActive)||!matchActive||matchEnded||!playerAlive||roundFreezeSeconds>0)return;
+  if(aimLabActive){aimLabShoot();return;}
+  const now=performance.now(),def=weaponDefs[weapon];
+  if(now-lastShot<def.delay||reloading)return;
+  lastShot=now;
+  window.fableOnlineSend?.({type:'action',action:'fire'});
+  if(weapon!==3){
+    const rifle=[1,6,7,9,10].includes(weapon),sniper=weapon===8,heavy=weapon===5;
+    recoilKick=Math.min(recoilKick+(sniper?.11:rifle?.075:heavy?.085:.035),.30);
+    recoilSide+=(Math.random()-.5)*(rifle?.035:heavy?.028:.014);
+    recoilRoll+=(Math.random()-.5)*.018;
+    cameraRecoil=Math.min(cameraRecoil+(sniper?.028:rifle?.014:heavy?.018:.006),.16);
+    shotBloom=Math.min(shotBloom+(sniper?.0004:rifle?.0032:heavy?.004:.0012),.025);
+  }
+  if(weapon===3){
+    playSound('knife_swing',.65);
+    const candidates=bots.filter(b=>b.alive&&b.team===enemyTeam);
+    const target=candidates.map(b=>({b,d:camera.position.distanceTo(b.root.position)})).filter(o=>o.d<2.7).sort((a,b)=>a.d-b.d)[0];
+    if(target){target.b.hp=Math.max(0,target.b.hp-GAME_DAMAGE);if(target.b.hp<=0)killBot(target.b);else notify('ПОПАДАНИЕ');}else notify('СЛИШКОМ ДАЛЕКО');
+    knife.rotation.x=-.8;setTimeout(()=>knife.rotation.x=0,130);return;
+  }
+  if(ammo<=0){notify('НЕТ ПАТРОНОВ — НАЖМИ R');return;}
+  const shotSounds={1:'gunshot_ak',2:'gunshot_usp',4:'gunshot_glock',5:'gunshot_deagle',6:'gunshot_ump45',7:'gunshot_m4a1s',10:'gunshot_p90'};
+  const shotSound=shotSounds[weapon];
+  if(shotSound)playSound(shotSound,.72);
+  ammo--;saveActiveWeaponAmmo();hudUpdate();
+  const airbornePenalty=grounded?0:0.03;
+  const spread=def.spread+shotBloom+airbornePenalty;
+  // Randomized shot dispersion grows during sustained fire and settles after a pause.
+  raycaster.setFromCamera(new THREE.Vector2((Math.random()-.5)*spread,(Math.random()-.5)*spread),camera);
+  raycaster.far=140;
+  const parts=[];for(const b of bots)if(b.alive)b.root.traverse(o=>{if(o.isMesh)parts.push(o);});
+  const remoteParts=[];for(const remote of remotePlayers.values())remote.root.traverse(o=>{if(o.isMesh)remoteParts.push(o);});
+  const hits=raycaster.intersectObjects([...parts,...remoteParts,...solids.map(s=>s.mesh)],false);
+  const tracerStart=raycaster.ray.origin.clone();
+  const tracerEnd=hits.length?hits[0].point.clone():tracerStart.clone().add(raycaster.ray.direction.clone().multiplyScalar(140));
+  spawnTracer(tracerStart,tracerEnd,0xffd36a);
+  if(hits.length){
+    const hit=hits[0];
+    const remoteTarget=hit.object.userData.playerId;
+    if(remoteTarget&&remoteTarget!==window.fableOnlinePlayerId){
+      const zone=hit.object===remotePlayers.get(remoteTarget)?.root.children[1]?'head':'body';
+      const damage=weapon===8?100:Math.max(1,Math.round(GAME_DAMAGE*(zone==='head'?2:1)));
+      window.fableOnlineSend?.({type:'action',action:'hit',targetId:remoteTarget,damage,weapon,zone});
+      notify('ПОПАДАНИЕ ПО ИГРОКУ');
+    }
+    const bot=bots.find(b=>b.alive&&b.root.getObjectById(hit.object.id));
+    if(bot){
+      if(bot.team===playerTeam){}
+      else {
+        const zone=hit.object.userData.hitZone||'body';
+        if(zone==='head')playSound('headshot',.32);
+        const zoneMultiplier=zone==='head'?3:zone==='legs'?.75:1;
+        // Все виды оружия используют одинаковый базовый урон; зона попадания даёт общий множитель.
+        const dealt=weapon===8?100:Math.max(1,Math.round(GAME_DAMAGE*zoneMultiplier));
+        bot.hp=Math.max(0,bot.hp-dealt);
+        if(bot.hp<=0)killBot(bot);
+      }
+    }
+  }
+  // Recoil moves the weapon model only; camera orientation remains controlled by mouse input.
+}
+async function startMatch(){
+  if((selectedMap==='custom'||selectedMap==='dust2')){
+    try{notify(selectedMap==='dust2'?'ЗАГРУЗКА CS DUST 2…':'ЗАГРУЗКА ПОЛЬЗОВАТЕЛЬСКОЙ КАРТЫ…');await loadCustomMap();}
+    catch(error){console.error(error);notify('ОШИБКА КАРТЫ: '+error.message);throw error;}
+  }
+  setLoop('menu_music',false);
+  aimLabActive=selectedMap==='aimlab';aimLabShots=0;aimLabHits=0;aimLabLastShot=0;aimLabWeaponIndex=0;
+  kills=0;deaths=0;health=100;armor=0;money=START_MONEY;lossStreak=0;buySeconds=aimLabActive?0:15;roundFreezeSeconds=aimLabActive?0:6;hasHelmet=false;resetRoundAmmo(true);setWeapon(aimLabActive?1:2);playerAlive=true;spectatorMode=false;spectatorBot=null;gun.visible=!aimLabActive&&weapon!==3;arms.visible=!aimLabActive;knife.visible=!aimLabActive&&weapon===3;matchSeconds=aimLabActive?3600:100;matchEnded=false;matchActive=true;roundNumber=1;roundsBlue=0;roundsRed=0;
+  camera.rotation.order='YXZ';camera.rotation.set(0,0,0,'YXZ');recoilKick=0;recoilSide=0;recoilRoll=0;cameraRecoil=0;appliedCameraRecoil=0;shotBloom=0;
+  const p=assignRoundSpawns();camera.position.set(p[0],1.7,p[1]);hudUpdate();playSound('round_start',.8);
+  if(aimLabActive){createAimLabPanel();for(const t of aimLabTargets)resetAimLabTarget(t);notify('AIM LAB · ПОПАДАЙ ПО СВЕТЯЩИМСЯ СФЕРАМ');}else{clearAimLabPanel();notify('ЗАКУПКА · СТАРТ ЧЕРЕЗ 6 СЕКУНД');}
+  menu.style.display='none';hud.style.display='block';enterGameplay();
+}
+window.rebornStartMatch=startMatch;
+function onlineApplyRoundEnd(data){
+  if(!isOnlineMatch||!matchActive)return;
+  matchActive=false;onlineTimeoutSent=false;roundsBlue=Number(data.score?.CT)||0;roundsRed=Number(data.score?.T)||0;
+  const onlineWon=data.winner===(playerTeam==='blue'?'CT':'T');
+  if(data.winner){if(onlineWon)lossStreak=0;else lossStreak=Math.min(4,lossStreak+1);const reward=onlineWon?2300:[1400,1900,2400,2900,3400][lossStreak-1];addMoney(reward);notify((onlineWon?'РАУНД ЗА ВАМИ':'РАУНД ЗА ПРОТИВНИКОМ')+' · +playSound('round_lose',.65);notify(data.winner?(data.winner===(playerTeam==='blue'?'CT':'T')?'РАУНД ЗА ВАМИ':'РАУНД ЗА ПРОТИВНИКОМ'):'НИЧЬЯ В РАУНДЕ');
+  if(roundsBlue>=13||roundsRed>=13){endMatch(playerTeam==='blue'?roundsBlue>roundsRed:roundsRed>roundsBlue);return;}
+  if(window.fableOnlineIsHost)setTimeout(()=>window.fableOnlineSend?.({type:'next_round'}),2300);
+}
+function onlineApplyRoundStart(data){
+  if(!isOnlineMatch)return;
+  roundNumber=Number(data.round)||roundNumber+1;roundsBlue=Number(data.score?.CT)||0;roundsRed=Number(data.score?.T)||0;
+  health=100;armor=0;buySeconds=15;roundFreezeSeconds=6;matchSeconds=100;playerAlive=true;spectatorMode=false;spectatorBot=null;onlineTimeoutSent=false;
+  resetRoundAmmo();setWeapon(weapon);gun.visible=weapon!==3;arms.visible=true;knife.visible=weapon===3;
+  const p=assignRoundSpawns();camera.position.set(p[0],1.7,p[1]);playerInvulnerableUntil=performance.now()+1800;matchActive=true;matchEnded=false;hudUpdate();enterGameplay();notify('РАУНД '+roundNumber+' · ЗАКУПКА');
+}
+window.rebornOnlineRoundEnd=onlineApplyRoundEnd;window.rebornOnlineRoundStart=onlineApplyRoundStart;
+function endRound(won){
+  if(isOnlineMatch||!matchActive||matchEnded)return;matchActive=false;
+  if(won){if(playerTeam==='blue')roundsBlue++;else roundsRed++;}else{if(playerTeam==='blue')roundsRed++;else roundsBlue++;}
+  if(won)lossStreak=0;else lossStreak=Math.min(4,lossStreak+1);
+  const roundReward=won?2300:[1400,1900,2400,2900,3400][lossStreak-1];addMoney(roundReward);
+  hudUpdate();playSound(won?'round_win':'round_lose',.8);notify((won?'РАУНД ЗА ВАМИ':'РАУНД ЗА ПРОТИВНИКОМ')+' · +$'+roundReward);
+  if(roundsBlue>=13||roundsRed>=13){endMatch(playerTeam==='blue'?roundsBlue>roundsRed:roundsRed>roundsBlue);return;}
+  roundNumber++;setTimeout(()=>{if(matchEnded)return;health=100;armor=0;buySeconds=15;roundFreezeSeconds=6;resetRoundAmmo();setWeapon(weapon);playerAlive=true;spectatorMode=false;spectatorBot=null;gun.visible=weapon!==3;arms.visible=true;knife.visible=weapon===3;kills=0;matchSeconds=100;const p=assignRoundSpawns();camera.position.set(p[0],1.7,p[1]);playerInvulnerableUntil=performance.now()+1800;matchActive=true;hudUpdate();enterGameplay();notify('ЗАКУПКА · СТАРТ ЧЕРЕЗ 6 СЕКУНД');},2200);
+}
+function endMatch(won){
+  if(matchEnded)return;matchEnded=true;matchActive=false;clearAimLabPanel();playSound(won?'round_win':'round_lose',.9);notify(won?'ПОБЕДА В МАТЧЕ':'ПОРАЖЕНИЕ');
+  setTimeout(()=>{controls.unlock();setLoop('menu_music',true,.35);menu.style.display='grid';$('#menuTitle').textContent=won?'ПОБЕДА':'МАТЧ ОКОНЧЕН';$('#menuText').textContent='Результат: '+kills+' фрагов · '+deaths+' смертей. Нажми, чтобы сыграть ещё раз.';},1200);
+}
+function openExitConfirm(){
+  if(!matchActive||matchEnded||exitConfirmOpen)return;
+  exitConfirmOpen=true;pauseMenuOpen=true;mouseFireHeld=false;touchFireHeld=false;
+  move.forward=move.back=move.left=move.right=move.shift=move.crouch=false;
+  const dialog=$('#exitConfirm');dialog.classList.add('visible');dialog.setAttribute('aria-hidden','false');
+  if(controls.isLocked)controls.unlock();
+}
+function closeExitConfirm(){
+  if(!exitConfirmOpen)return;
+  exitConfirmOpen=false;pauseMenuOpen=false;
+  const dialog=$('#exitConfirm');dialog.classList.remove('visible');dialog.setAttribute('aria-hidden','true');
+  if(matchActive&&!matchEnded&&playerAlive)enterGameplay();
+}
+function confirmExitMatch(){
+  exitConfirmOpen=false;pauseMenuOpen=false;matchActive=false;matchEnded=true;clearAimLabPanel();buyMenuOpen=false;
+  $('#exitConfirm').classList.remove('visible');$('#exitConfirm').setAttribute('aria-hidden','true');
+  $('#buyMenu').classList.remove('open');$('#buyMenu').setAttribute('aria-hidden','true');
+  controls.unlock();setLoop('menu_music',true,.35);hud.style.display='none';menu.style.display='grid';
+  $('#menuTitle').innerHTML='МАТЧ <em>ЗАВЕРШЁН</em>';
+  $('#menuText').textContent='Ты покинул матч. Нажми «Играть», чтобы начать новый.';
+  
+}
+$('#exitContinue').addEventListener('click',closeExitConfirm);
+$('#exitLeave').addEventListener('click',confirmExitMatch);
+$('#pauseSettings').addEventListener('click',()=>{
+  const modal=$('#settingsModal');
+  modal.classList.add('visible');modal.setAttribute('aria-hidden','false');
+});
+
+controls.addEventListener('lock',()=>{setLoop('menu_music',false);menu.style.display='none';hud.style.display='block';});
+controls.addEventListener('unlock',()=>{setLoop('footsteps',false);if(buyMenuOpen||exitConfirmOpen)return;if(!matchEnded&&!matchActive){leaveGameplayTouchUI();setLoop('menu_music',true,.35);menu.style.display='grid';hud.style.display='none';}});
+addEventListener('keydown',e=>{
+  if(e.code==='F6'){if(!e.repeat)toggleSpawnEditor();return;}
+  if(spawnEditorActive)return;
+  if(e.code==='KeyW')move.forward=true;if(e.code==='KeyS')move.back=true;
+  if(e.code==='KeyA')move.left=true;if(e.code==='KeyD')move.right=true;
+  if(e.code==='ShiftLeft'||e.code==='ShiftRight')move.shift=true;
+  if(e.code==='KeyC')move.crouch=true;
+  if(e.code==='Space'&&grounded&&controls.isLocked&&roundFreezeSeconds<=0){playSound('jump',.55);velocityY=6.2;grounded=false;}
+  if(e.code==='KeyB'){if(buyMenuOpen)closeBuyMenu();else openBuyMenu();return;}
+  if(e.code==='Escape'&&buyMenuOpen){e.preventDefault();closeBuyMenu();return;}
+  if(e.code==='Escape'&&matchActive&&!matchEnded){e.preventDefault();e.stopImmediatePropagation();openExitConfirm();return;}
+  if(e.code==='KeyR')reload();
+  if(e.code==='KeyF'&&controls.isLocked&&matchActive&&playerAlive&&!buyMenuOpen&&inspectTimer<=0)inspectTimer=1.15;
+  if(e.code==='Digit1')setWeapon(1);
+  if(e.code==='Digit2')setWeapon(2);if(e.code==='Digit3')setWeapon(3);
+  if(e.code==='Digit4')setWeapon(4);if(e.code==='Digit5')setWeapon(5);
+  if(e.code==='Digit6')setWeapon(6);if(e.code==='Digit7')setWeapon(7);if(e.code==='Digit8')setWeapon(8);
+  if(e.code==='Digit9')setWeapon(9);if(e.code==='Digit0')setWeapon(10);
+});
+addEventListener('keyup',e=>{
+  if(e.code==='KeyW')move.forward=false;if(e.code==='KeyS')move.back=false;
+  if(e.code==='KeyA')move.left=false;if(e.code==='KeyD')move.right=false;
+  if(e.code==='ShiftLeft'||e.code==='ShiftRight')move.shift=false;
+  if(e.code==='KeyC')move.crouch=false;
+});
+addEventListener('mousedown',e=>{
+  if(e.button===2){if(weapon===8)setAwpScope(true);return;}
+  if(e.button!==0)return;
+  mouseFireHeld=true;
+  shoot();
+});
+addEventListener('mouseup',e=>{if(e.button===0)mouseFireHeld=false;if(e.button===2)setAwpScope(false);});
+addEventListener('blur',()=>{mouseFireHeld=false;});
+document.addEventListener('pointerlockchange',()=>{if(!controls.isLocked)mouseFireHeld=false;});
+function updateBots(dt,now){
+  if(roundFreezeSeconds>0)return;
+  const living=bots.filter(b=>b.alive);
+  // Solid body separation: resolve overlap several times before AI movement.
+  const bodyGap=1.02;
+  for(let pass=0;pass<3;pass++){
+    for(let i=0;i<living.length;i++)for(let j=i+1;j<living.length;j++){
+      const a=living[i].root.position,b=living[j].root.position;
+      let dx=b.x-a.x,dz=b.z-a.z,d=Math.hypot(dx,dz);
+      if(d>=bodyGap)continue;
+      if(d<.001){dx=(i%2?1:-1);dz=(j%2?1:-1);d=Math.hypot(dx,dz);}
+      const overlap=bodyGap-d,ux=dx/d,uz=dz/d;
+      const ax=a.x-ux*overlap*.5,az=a.z-uz*overlap*.5;
+      const bx=b.x+ux*overlap*.5,bz=b.z+uz*overlap*.5;
+      const canA=!collides(ax,az,.42),canB=!collides(bx,bz,.42);
+      if(canA&&canB){a.x=ax;a.z=az;b.x=bx;b.z=bz;}
+      else if(canA){a.x-=ux*overlap;a.z-=uz*overlap;}
+      else if(canB){b.x+=ux*overlap;b.z+=uz*overlap;}
+    }
+  }
+  for(const bot of bots){
+    if(!bot.alive)continue;
+    const pos=bot.root.position;
+    let target=null,dist=Infinity;
+    if(bot.team!==playerTeam){
+      if(playerAlive){
+        target={position:camera.position,isPlayer:true};
+        dist=Math.hypot(camera.position.x-pos.x,camera.position.z-pos.z);
+      }
+      for(const ally of living){
+        if(!ally.alive||ally.team!==playerTeam)continue;
+        const d=Math.hypot(ally.root.position.x-pos.x,ally.root.position.z-pos.z);
+        if(d<dist){dist=d;target={position:ally.root.position,bot:ally};}
+      }
+    }else{
+      // CT teammates hunt only red-team bots; never treat the player as an enemy or follow target.
+      for(const enemy of living){
+        if(enemy===bot||!enemy.alive||enemy.team===bot.team)continue;
+        const d=Math.hypot(enemy.root.position.x-pos.x,enemy.root.position.z-pos.z);
+        if(d<dist){dist=d;target={position:enemy.root.position,bot:enemy};}
+      }
+    }
+    // Цель каждый кадр выбирается по ближайшему противнику; фиксированных маршрутных точек нет.
+    bot.phase+=dt*7;
+    const combatRange=40;
+    const movingBot=dist>combatRange;
+    if(bot.mixer){bot.mixer.update(dt);setTeamCharacterAnimation(bot,movingBot?'run':'idle');}
+    const stride=movingBot?Math.sin(bot.phase)*.52:0;
+    bot.legs[0].rotation.x=stride;bot.legs[1].rotation.x=-stride;
+    bot.feet[0].rotation.x=-stride*.42;bot.feet[1].rotation.x=stride*.42;
+    bot.arms[0].rotation.x=-stride*.48;bot.arms[1].rotation.x=stride*.48;
+    bot.torso.position.y=1.28+(movingBot?Math.abs(Math.sin(bot.phase*2))*.035:0);
+    bot.chest.position.y=1.42+(movingBot?Math.abs(Math.sin(bot.phase*2))*.035:0);
+    bot.head.position.y=1.88+(movingBot?Math.abs(Math.sin(bot.phase*2))*.035:0);
+    if(!target)continue;
+    const dx=target.position.x-pos.x,dz=target.position.z-pos.z,d=Math.hypot(dx,dz);
+    // Rebuild a compact grid route when needed; target motion alone does not force a full search every frame.
+    if(now>bot.pathAt||!bot.path.length||!bot.pathTarget||Math.hypot(target.position.x-bot.pathTarget.x,target.position.z-bot.pathTarget.z)>2.2){
+      bot.path=findBotPath(pos.x,pos.z,target.position.x,target.position.z);
+      bot.pathTarget={x:target.position.x,z:target.position.z};bot.pathCursor=0;bot.pathAt=now+620+(bot.index%4)*75;
+    }
+    while(bot.pathCursor<bot.path.length&&Math.hypot(bot.path[bot.pathCursor].x-pos.x,bot.path[bot.pathCursor].z-pos.z)<1.05)bot.pathCursor++;
+    const waypoint=bot.path[bot.pathCursor]||target.position;
+    const moveDx=waypoint.x-pos.x,moveDz=waypoint.z-pos.z;
+    bot.root.rotation.y=Math.atan2(dx,dz);
+    const muzzle=pos.clone().add(new THREE.Vector3(Math.sin(bot.root.rotation.y)*.48,1.55,Math.cos(bot.root.rotation.y)*.48));
+    const aim=target.position.clone?target.position.clone():new THREE.Vector3(target.position.x,1.25,target.position.z);
+    aim.y=target.isPlayer?camera.position.y:1.25;
+    const hasSight=clearShot(muzzle,aim);
+    if(d>combatRange||!hasSight){
+      const waypointDistance=Math.hypot(moveDx,moveDz);
+      const step=Math.min(4.6*dt,Math.max(.12,waypointDistance-.48));
+      const baseAngle=Math.atan2(moveDx,moveDz);
+      if(now>(bot.nextThink||0)){
+        bot.nextThink=now+850+Math.random()*900;
+        bot.pathBias=Math.random()<.5?-1:1;
+      }
+      // Бот сам выбирает направление обхода: проверяет несколько углов,
+      // избегает стен и союзников, но продолжает двигаться к выбранному врагу.
+      const bias=bot.pathBias||1;
+      const offsets=[0,bias*.42,-bias*.42,bias*.88,-bias*.88,bias*1.35,-bias*1.35,bias*2.05,-bias*2.05,bias*2.7,-bias*2.7,Math.PI];
+      let best=null,bestScore=Infinity;
+      for(const offset of offsets){
+        const angle=baseAngle+offset;
+        const vx=Math.sin(angle),vz=Math.cos(angle);
+        const nx=pos.x+vx*step,nz=pos.z+vz*step;
+        if(collides(nx,nz,.38))continue;
+        let crowdPenalty=0,blocked=false;
+        for(const other of living){
+          if(other===bot||!other.alive)continue;
+          const od=Math.hypot(nx-other.root.position.x,nz-other.root.position.z);
+          const current=Math.hypot(pos.x-other.root.position.x,pos.z-other.root.position.z);
+          if(od<1.02&&(current>=1.02||od<current-.005)){blocked=true;break;}
+          if(od<1.35)crowdPenalty+=(1.35-od)*1.8;
+        }
+        if(blocked)continue;
+        const remaining=Math.hypot(waypoint.x-nx,waypoint.z-nz);
+        const score=remaining+Math.abs(offset)*.38+crowdPenalty+Math.random()*.035;
+        if(score<bestScore){bestScore=score;best=[nx,nz];}
+      }
+      if(best){pos.x=best[0];pos.z=best[1];}
+      else{
+        bot.path=[];bot.pathAt=0;bot.pathBias=-(bot.pathBias||1);
+        const angle=baseAngle+(bot.pathBias||1)*Math.PI/2;
+        const nx=pos.x+Math.sin(angle)*step,nz=pos.z+Math.cos(angle)*step;
+        const teammateClear=living.every(other=>other===bot||!other.alive||Math.hypot(nx-other.root.position.x,nz-other.root.position.z)>=1.02);
+        if(!collides(nx,nz,.42)&&teammateClear)pos.set(nx,0,nz);
+      }
+      const moved=Math.hypot(pos.x-bot.lastX,pos.z-bot.lastZ);
+      if(moved<.025)bot.stuckTime=(bot.stuckTime||0)+dt;else bot.stuckTime=0;
+      bot.lastX=pos.x;bot.lastZ=pos.z;
+      if(bot.stuckTime>.72){bot.path=[];bot.pathAt=0;bot.pathCursor=0;bot.pathBias=-(bot.pathBias||1);bot.stuckTime=0;bot.nextThink=0;}
+    }else if(hasSight&&now>bot.nextShot){
+      bot.nextShot=now+(bot.team==='blue'?520:560)+Math.random()*260;
+      const hitChance=Math.max(.24,Math.min(.72,.76-d*.012));
+      const hit=Math.random()<hitChance;
+      const missSpread=hit?0:Math.max(.7,d*.075);
+      const tracerEnd=aim.clone();
+      if(!hit){
+        tracerEnd.x+=(Math.random()-.5)*missSpread*2;
+        tracerEnd.y+=(Math.random()-.5)*missSpread*.65;
+        tracerEnd.z+=(Math.random()-.5)*missSpread*2;
+      }
+      spawnTracer(muzzle,tracerEnd,bot.team==='blue'?0x62c8ff:0xff694f);
+      playSound('gunshot_ak',.22);
+      if(hit&&target.isPlayer&&bot.team===enemyTeam)damagePlayer(GAME_DAMAGE);
+      else if(hit&&target.bot&&target.bot.alive){
+        target.bot.hp=Math.max(0,target.bot.hp-GAME_DAMAGE);
+        if(target.bot.hp<=0){
+          target.bot.alive=false;scene.remove(target.bot.root);target.bot.nextRespawn=Infinity;
+          addKillFeed(bot.team==='blue'?'СОЮЗНИК':'ПРОТИВНИК',bot.weaponName);
+        }
+      }
+    }
+  }
+  // A dead player spectates a surviving CT teammate until the round is decided.
+  if(spectatorMode){
+    if(!spectatorBot||!spectatorBot.alive)spectatorBot=bots.find(b=>b.alive&&b.team===playerTeam)||null;
+    if(spectatorBot){
+      const p=spectatorBot.root.position, a=spectatorBot.root.rotation.y;
+      camera.position.set(p.x-Math.sin(a)*3.2,2.25,p.z-Math.cos(a)*3.2);
+      camera.lookAt(p.x,1.35,p.z);
+    }
+  }
+  const alliesAlive=bots.some(b=>b.alive&&b.team===playerTeam);
+  const enemiesAlive=bots.some(b=>b.alive&&b.team===enemyTeam);
+  if(!enemiesAlive)endRound(true);
+  else if(!alliesAlive&&!playerAlive)endRound(false);
+}
+let previous=performance.now(),hudClock=0;
+function animate(now){
+  requestAnimationFrame(animate);
+  const dt=Math.min((now-previous)/1000,.04);previous=now;
+  if(pauseMenuOpen){renderer.render(scene,camera);return;}
+  updateOnlinePlayers(dt,now);
+  onlineStateClock+=dt;
+  if(onlineStateClock>=.08){
+    onlineStateClock=0;
+    if(matchActive&&!matchEnded&&playerAlive&&!aimLabActive){
+      window.fableOnlineSend?.({type:'state',x:camera.position.x,y:camera.position.y,z:camera.position.z,yaw:camera.rotation.y,pitch:camera.rotation.x,moving:move.forward||move.back||move.left||move.right,eyeHeight:move.crouch?1.12:1.7,crouching:move.crouch,grounded,weapon,health,armor,ammo,reserve,alive:playerAlive});
+    }
+  }
+  if(matchActive&&roundFreezeSeconds>0){
+    roundFreezeSeconds=Math.max(0,roundFreezeSeconds-dt);
+    buySeconds=Math.max(0,buySeconds-dt);
+    if(buyMenuOpen)$('#buyTimer').textContent=formatTime(buySeconds);
+    if(roundFreezeSeconds===0){notify('БОЙ НАЧАЛСЯ');}
+  }else if(matchActive&&buySeconds>0){buySeconds=Math.max(0,buySeconds-dt);if(buyMenuOpen)$('#buyTimer').textContent=formatTime(buySeconds);}
+  if(matchActive&&buySeconds<=0&&buyMenuOpen){closeBuyMenu();notify('ВРЕМЯ ПОКУПКИ ЗАКОНЧИЛОСЬ');}
+  if(aimLabActive&&matchActive&&!matchEnded)updateAimLabTargets(now);
+  if(!spawnEditorActive&&(controls.isLocked||touchControlsActive)&&matchActive&&!matchEnded&&roundFreezeSeconds<=0){
+    const forward=Number(move.forward)-Number(move.back),side=Number(move.right)-Number(move.left);
+    const movingInput=forward!==0||side!==0;
+    const targetMoveBlend=playerAlive&&movingInput?1:0;
+    playerMoveBlend+=(targetMoveBlend-playerMoveBlend)*Math.min(1,dt*(targetMoveBlend?10:7));
+    const speed=(move.crouch?3.1:(move.shift?7.8:5.2))*dt;
+    const len=Math.hypot(forward,side)||1;
+    if(playerAlive){
+      const oldX=camera.position.x,oldZ=camera.position.z;
+      const moving=movingInput;
+      setLoop('footsteps',moving,.32);
+      if(forward)controls.moveForward(forward/len*speed);
+      if(side)controls.moveRight(side/len*speed);
+      if(collides(camera.position.x,oldZ))camera.position.x=oldX;
+      if(collides(camera.position.x,camera.position.z))camera.position.z=oldZ;
+      velocityY-=16*dt;camera.position.y+=velocityY*dt;
+      const floorEye=((selectedMap==='custom'||selectedMap==='dust2')||selectedMap==='dust2'?customMapGroundY(camera.position.x,camera.position.z):0)+(move.crouch?1.12:1.7);
+      if(camera.position.y<floorEye){camera.position.y=floorEye;velocityY=0;grounded=true;}
+      if(grounded)camera.position.y+=(floorEye-camera.position.y)*Math.min(1,dt*16);
+      if(grounded&&moving)playerWalkPhase+=dt*(move.shift?13:move.crouch?6:9);
+      playerStrafeLean+=(side*.035-playerStrafeLean)*Math.min(1,dt*8);
+    }
+    if((mouseFireHeld||touchFireHeld)&&playerAlive)shoot();
+    if(!playerAlive||(!forward&&!side))setLoop('footsteps',false);
+    if(!aimLabActive)updateBots(dt,now);matchSeconds-=dt;
+    if(matchSeconds<=0){if(aimLabActive){matchSeconds=3600;}else if(isOnlineMatch){if(window.fableOnlineIsHost&&!onlineTimeoutSent){onlineTimeoutSent=true;window.fableOnlineSend?.({type:'round_timeout'});}}else endRound(bots.filter(b=>b.alive&&b.team===playerTeam).length+(playerAlive?1:0)>bots.filter(b=>b.alive&&b.team===enemyTeam).length);}
+    // Weapon sway is cosmetic; the camera is never rotated by the firing animation.
+    recoilKick=Math.max(0,recoilKick-dt*(weapon===1?1.15:1.7));
+    recoilSide*=Math.max(0,1-dt*9);recoilRoll*=Math.max(0,1-dt*10);
+    cameraRecoil=Math.max(0,cameraRecoil-dt*.055);shotBloom=Math.max(0,shotBloom-dt*.012);
+    const recoilDelta=cameraRecoil-appliedCameraRecoil;
+    camera.rotation.x=clamp(camera.rotation.x+recoilDelta,-1.35,1.35);appliedCameraRecoil=cameraRecoil;
+    const walkWave=Math.sin(playerWalkPhase),walkDouble=Math.sin(playerWalkPhase*2);
+    const moveBob=playerMoveBlend*(move.crouch ? .012 : .026);
+    const jumpOffset=grounded?0:clamp((camera.position.y-(move.crouch?1.12:1.7))*.035,-.035,.045);
+    gun.position.y=-.12+walkDouble*moveBob*.55+Math.sin(now*.004)*.002-recoilKick*.62-jumpOffset;
+    gun.position.z=recoilKick*.9+Math.abs(walkWave)*playerMoveBlend*.025;
+    gun.position.x=.1+walkWave*moveBob*.45+recoilSide;
+    gun.rotation.x=-recoilKick*1.35+walkDouble*playerMoveBlend*.018;
+    gun.rotation.y=walkWave*playerMoveBlend*.018;
+    gun.rotation.z=recoilRoll-playerStrafeLean*.42+walkWave*playerMoveBlend*.012;
+    arms.position.set(playerStrafeLean*.18,move.crouch?-.10:0,Math.abs(walkWave)*playerMoveBlend*.018);
+    arms.rotation.set(walkDouble*playerMoveBlend*.012,-playerStrafeLean*.18,playerStrafeLean*.65+walkWave*playerMoveBlend*.012);
+    if(inspectTimer>0){
+      inspectTimer=Math.max(0,inspectTimer-dt);
+      const p=1-inspectTimer/1.15;
+      const wave=Math.sin(Math.PI*p);
+      if(weapon===3){
+        knife.rotation.y=wave*.72;
+        knife.rotation.x=-wave*.38;
+        knife.position.y=wave*.12;
+      }else{
+        gun.rotation.y=wave*.62;
+        gun.rotation.x+=wave*.18;
+        gun.rotation.z+=wave*.12;
+        gun.position.x+=wave*.22;
+        gun.position.y+=wave*.10;
+        gun.position.z-=wave*.18;
+      }
+    }else{
+      knife.rotation.set(0,0,0);
+      knife.position.y=0;
+      gun.rotation.y=0;
+    }
+    hudClock+=dt;if(hudClock>.25){hudClock=0;$('#timer').textContent=formatTime(matchSeconds);}
+  }
+  renderer.render(scene,camera);
+}
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();if(renderer.domElement.parentElement===menuCharacterStage)sizeMenuCharacterView();else{renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio||1,touchControlsActive?1:1.25));}});
+hudUpdate();requestAnimationFrame(animate);
+
+
+function purchaseItem(item){
+  if(!buyMenuOpen||!matchActive||item.disabled||buySeconds<=0){
+    $('#buyMessage').textContent='Покупка сейчас недоступна';return;
+  }
+  if(money<item.price){
+    $('#buyMessage').textContent='Не хватает $'+(item.price-money)+' для покупки';return;
+  }
+  if(item.action==='armor'){armor=100;hasHelmet=false;}
+  else if(item.action==='helmet'){armor=100;hasHelmet=true;}
+  else if(item.action==='ak'){
+    ownedWeapons.add(1);persistOwnedWeapons();ammoPools[1]={ammo:30,reserve:90};setWeapon(1);
+  }
+  else if(item.action==='usp'){
+    ownedWeapons.add(2);persistOwnedWeapons();ammoPools[2]={ammo:12,reserve:36};setWeapon(2);
+  }
+  else if(item.action.startsWith('weapon_')){
+    const id=Number(item.action.slice(7)),def=weaponDefs[id];
+    if(!def){ $('#buyMessage').textContent='Оружие пока недоступно';return; }
+    ownedWeapons.add(id);persistOwnedWeapons();ammoPools[id]={ammo:def.mag,reserve:def.reserve};setWeapon(id);
+  }
+  else if(item.action==='ammo'){
+    const pool=ammoPools[weapon],def=weaponDefs[weapon];
+    if(!pool||!def||weapon===3){$('#buyMessage').textContent='Для этого предмета нет боезапаса';return;}
+    if(pool.reserve>=def.reserve){$('#buyMessage').textContent='Запас патронов уже полный';return;}
+    pool.reserve=def.reserve;reserve=pool.reserve;ammo=pool.ammo;
+  }
+  else if(item.action==='medkit'){if(health>=100){$('#buyMessage').textContent='Здоровье уже полное';return;}health=Math.min(100,health+50);}
+  else {$('#buyMessage').textContent='Этот предмет пока не добавлен в игру';return;}
+  money-=item.price;playSound('weapon_buy',.65);
+  $('#buyMessage').textContent='КУПЛЕНО: '+item.name;
+  hudUpdate();renderBuyMenu();
+}
+function openBuyMenu(){
+  if(!matchActive||matchEnded||buySeconds<=0||!playerAlive||buyMenuOpen)return;
+  buyMenuOpen=true;buyMenu.classList.add('open');buyMenu.setAttribute('aria-hidden','false');
+  renderBuyMenu();controls.unlock();menu.style.display='none';hud.style.display='block';
+}
+function closeBuyMenu(){
+  if(!buyMenuOpen)return;
+  buyMenuOpen=false;buyMenu.classList.remove('open');buyMenu.setAttribute('aria-hidden','true');
+  if(matchActive&&!matchEnded&&playerAlive)controls.lock();
+}
+document.querySelector('#buyClose').addEventListener('click',closeBuyMenu);
+document.querySelector('#buyShortcut').addEventListener('click',openBuyMenu);
+document.addEventListener('click',event=>{if(event.target.closest('button'))playSound('menu_click',.3);});
+document.querySelectorAll('.buy-tabs button').forEach(button=>button.addEventListener('click',()=>{
+  buyTab=button.dataset.tab;document.querySelectorAll('.buy-tabs button').forEach(b=>b.classList.toggle('active',b===button));selectedBuyItem=null;renderBuyMenu();
+}));
+document.querySelector('#buyPurchase').addEventListener('click',()=>{if(selectedBuyItem)purchaseItem(selectedBuyItem);});
++(base+ctBonus));}
+function applyBombReward(kind){const amount=kind==='plant'||kind==='defuse'?300:0;if(amount){addMoney(amount);hudUpdate();notify((kind==='plant'?'УСТАНОВКА БОМБЫ':'РАЗМИНИРОВАНИЕ')+' · +
+let velocityY=0, grounded=true, lastShot=0, playerInvulnerableUntil=0;
+let playerMoveBlend=0,playerWalkPhase=0,playerStrafeLean=0;
+let playerAlive=true, spectatorMode=false, spectatorBot=null;
+const move={forward:false,back:false,left:false,right:false,shift:false,crouch:false};
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+let toastTimer=0;
+function notify(s){toast.textContent=s;clearTimeout(toastTimer);toastTimer=setTimeout(()=>toast.textContent='',1800);}
+function addKillFeed(killerName,weaponName){const feed=$('#killFeed');if(!feed)return;const row=document.createElement('div');row.className='kill-row';const killer=document.createElement('b');killer.textContent=killerName;const icon=document.createElement('span');icon.className='kill-weapon';icon.textContent=weaponName==='USP-S'?'◆':'▰';const victim=document.createElement('span');victim.textContent='БОТ';row.append(killer,icon,victim);feed.prepend(row);while(feed.children.length>5)feed.lastElementChild.remove();setTimeout(()=>{row.classList.add('fade');setTimeout(()=>row.remove(),500);},5000);}
+function hudUpdate(){
+  $('#health').textContent=Math.round(health); $('#armor').textContent=Math.round(armor); $('#kills').textContent=aimLabActive?aimLabHits:kills; $('#deaths').textContent=aimLabActive?Math.max(0,aimLabShots-aimLabHits):deaths;
+  $('#ammo').textContent=aimLabActive?'∞':weapon===3?'∞':ammo+' / '+reserve;
+  $('#weaponName').textContent=weaponDefs[weapon].name;
+  $('#timer').textContent=formatTime(matchSeconds);
+  $('#score').textContent=aimLabActive?'AIM LAB':roundsBlue+' : '+roundsRed;$('#round').textContent=aimLabActive?'ТРЕНИРОВКА': 'РАУНД '+roundNumber+' / 24';
+}
+function formatTime(s){const n=Math.max(0,Math.ceil(s));return String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0');}
+const buyItems={
+ gear:[{name:'Бронежилет',price:650,icon:'▰',action:'armor'},{name:'Бронежилет + шлем',price:1000,icon:'⬟',action:'helmet'},{name:'Аптечка',price:500,icon:'+',action:'medkit'}],
+ pistols:[{name:'USP-S',price:200,icon:'◀',action:'usp'},{name:'Glock-18',price:200,icon:'◀',action:'weapon_4'},{name:'Desert Eagle',price:700,icon:'◀',action:'weapon_5'},{name:'Боезапас',price:150,icon:'▤',action:'ammo'}],
+ smg:[{name:'UMP-45',price:1200,icon:'▰',action:'weapon_6'},{name:'MP7',price:1500,icon:'▰',action:'weapon_9'},{name:'P90',price:2350,icon:'▰',action:'weapon_10'}],
+ rifles:[{name:'AK-47',price:2700,icon:'━',action:'ak'},{name:'M4A1-S',price:2900,icon:'━',action:'weapon_7'},{name:'AWP',price:4750,icon:'━',action:'weapon_8'}],
+ grenades:[{name:'Светошумовая граната',price:200,icon:'●',disabled:true},{name:'Дымовая граната',price:300,icon:'●',disabled:true},{name:'Осколочная граната',price:300,icon:'●',disabled:true}]
+};
+const buyMenu=document.querySelector('#buyMenu'),buyGrid=document.querySelector('#buyGrid');
+let buyTab='pistols';
+const shopShapes={
+  'AK-47':'<path d="M12 30h18l7-5h35l9 5h20v7H79l-9 5H42l-8-5H12z"/><path d="M45 42l8 0 4 17-8 0zM75 26l18-3 3 4-17 4z"/>',
+  'M4A1-S':'<path d="M10 31h22l8-5h35l8 5h18v7H79l-7 5H42l-8-5H10z"/><path d="M44 42h9l3 15h-9zM83 28h19v5H83z"/>',
+  'AWP':'<path d="M7 31h25l8-5h43l8 5h13v6H88l-8 5H42l-8-5H7z"/><path d="M45 42h8l4 14h-9zM48 22h28v5H48z"/>',
+  'UMP-45':'<path d="M15 30h18l7-5h28l8 5h18v8H77l-7 5H41l-8-5H15z"/><path d="M45 42h9l3 14h-9z"/>',
+  'MP7':'<path d="M17 29h20l6-5h27l8 5h15v8H77l-7 5H43l-7-5H17z"/><path d="M47 42h8l3 13h-9z"/>',
+  'P90':'<path d="M15 26h70l8 7-8 11H25l-10-7z"/><path d="M45 43h10l4 13H48z"/>',
+  'USP-S':'<path d="M27 29h34l8 4h13v7H69l-8 4H36l-9-5z"/><path d="M40 43h12l3 16H43zM80 31h18v6H80z"/>',
+  'Glock-18':'<path d="M28 29h38l8 5h12v7H71l-8 4H37l-9-5z"/><path d="M41 43h12l3 15H44z"/>',
+  'Desert Eagle':'<path d="M24 27h48l10 7h12v8H76l-8 4H34l-10-6z"/><path d="M42 44h13l4 15H45z"/>'
+};
+let selectedBuyItem=null;
+const buyDescriptions={
+  'USP-S':'Точный стартовый пистолет с глушителем. Подходит для аккуратной стрельбы.','Боезапас':'Пополняет запас патронов для выбранного оружия.','Аптечка':'Восстанавливает здоровье, но не выше 100.',
+  'AK-47':'Мощная автоматическая винтовка. Основное оружие стороны Т.',
+  'Бронежилет':'Защита корпуса от входящего урона.',
+  'Бронежилет + шлем':'Полный комплект защиты головы и корпуса.',
+  'Glock-18':'Стартовый пистолет стороны Т.',
+  'M4A1-S':'Винтовка стороны КТ с глушителем.',
+  'Desert Eagle':'Тяжёлый пистолет с высоким уроном.',
+  'AWP':'Снайперская винтовка для дальних дистанций.'
+};
+function updateBuyPreview(item){
+  selectedBuyItem=item;
+  const shape=shopShapes[item?.name]||'<circle cx="60" cy="36" r="13"/>';
+  $('#buyPreviewSvg').innerHTML='<svg viewBox="0 0 120 70" role="img" aria-label="Изображение '+(item?.name||'предмета')+'"><g fill="currentColor" stroke="#101719" stroke-width="1.5" stroke-linejoin="round">'+shape+'</g></svg>';
+  $('#buyPreviewName').textContent=item?.name||'ВЫБЕРИ ПРЕДМЕТ';
+  $('#buyPreviewCategory').textContent=buyTab==='gear'?'СНАРЯЖЕНИЕ':buyTab==='pistols'?'ПИСТОЛЕТ':buyTab==='rifles'?'ВИНТОВКА':buyTab==='smg'?'ПИСТОЛЕТ-ПУЛЕМЁТ':'ГРАНАТА';
+  $('#buyPreviewType').textContent=item?.disabled?'СКОРО В ИГРЕ':item?.action?'ДОСТУПНО ДЛЯ ПОКУПКИ':'ПРЕДМЕТ';
+  $('#buyPreviewDesc').textContent=buyDescriptions[item?.name]||'Предмет экипировки для матча.';
+  $('#buyPreviewPrice').textContent='$'+(item?.price??0);
+  const stats={
+    'AK-47':['34','30 / 90','ДАЛЬНЯЯ'],'USP-S':['42','12 / 36','СРЕДНЯЯ'],
+    'Glock-18':['25','20 / 120','СРЕДНЯЯ'],'Desert Eagle':['62','7 / 35','ДАЛЬНЯЯ'],
+    'UMP-45':['29','25 / 100','СРЕДНЯЯ'],'MP7':['27','30 / 120','СРЕДНЯЯ'],
+    'P90':['24','50 / 100','СРЕДНЯЯ'],'M4A1-S':['31','25 / 75','ДАЛЬНЯЯ'],
+    'AWP':['90','5 / 30','ДАЛЬНЯЯ'],'Боезапас':['—','ПОПОЛНЕНИЕ','—'],'Аптечка':['+50','—','—']
+  };
+  const stat=stats[item?.name]||['—','—','—'];
+  $('#buyStatDamage').textContent=stat[0];$('#buyStatAmmo').textContent=stat[1];$('#buyStatRange').textContent=stat[2];
+  const purchase=$('#buyPurchase');
+  const activeDef=weaponDefs[weapon];
+  const alreadyFull=(item?.action==='ammo'&&!!ammoPools[weapon]&&!!activeDef&&ammoPools[weapon].reserve>=activeDef.reserve)||(item?.action==='medkit'&&health>=100);
+  purchase.disabled=!item||!!item.disabled||!item.action||money<item.price||buySeconds<=0||alreadyFull;
+  purchase.innerHTML=purchase.disabled?'НЕДОСТУПНО <span>—</span>':'КУПИТЬ <span>↗</span>';
+  document.querySelectorAll('.buy-card').forEach(card=>card.classList.toggle('selected',Number(card.dataset.index)===((buyItems[buyTab]||[]).indexOf(item))));
+}
+function renderBuyMenu(){
+  $('#buyMoney').textContent='$'+money;
+  $('#buyTimer').textContent=formatTime(buySeconds);
+  $('#buyTeamLabel').textContent='СТОРОНА · '+(playerTeam==='blue'?'КТ':'Т');
+  buyGrid.innerHTML='';
+  const items=buyItems[buyTab]||[];
+  items.forEach((item,index)=>{
+    const card=document.createElement('button');
+    const unaffordable=money<item.price;
+    card.className='buy-card';
+    card.dataset.index=String(index);
+    card.disabled=false;
+    card.classList.toggle('coming-soon',!!item.disabled);
+    card.classList.toggle('unaffordable',!item.disabled&&unaffordable);
+    card.setAttribute('aria-label',item.name+' — $'+item.price);
+    const shape=shopShapes[item.name]||'<circle cx="60" cy="36" r="13"/>';
+    card.innerHTML='<span class="slot">'+String(index+1).padStart(2,'0')+'</span><span class="item-name"></span><span class="shop-preview"><svg viewBox="0 0 120 70" role="img" aria-label="Миниатюра"><g fill="currentColor" stroke="#111820" stroke-width="1.5" stroke-linejoin="round">'+shape+'</g></svg></span><span class="price"></span>';
+    card.querySelector('.item-name').textContent=item.name;
+    card.querySelector('.price').textContent='$'+item.price+(unaffordable?' · НЕ ХВАТАЕТ':'');
+    card.addEventListener('click',()=>updateBuyPreview(item));
+    buyGrid.appendChild(card);
+  });
+  const current=items.includes(selectedBuyItem)?selectedBuyItem:(items.find(item=>!item.disabled&&item.action)||items[0]);
+  updateBuyPreview(current||null);
+}
+function saveActiveWeaponAmmo(){
+  if(weapon===3)return;
+  if(!ammoPools[weapon])ammoPools[weapon]={ammo:ammo,reserve:reserve};
+  ammoPools[weapon].ammo=ammo;
+  ammoPools[weapon].reserve=reserve;
+}
+function syncWeaponModels(){
+  akModel.visible=weapon===1;
+  uspModel.visible=weapon===2;
+  for(const [id,model] of Object.entries(extraWeaponModels))model.visible=weapon===Number(id);
+  gun.visible=playerAlive&&weapon!==3;
+  arms.visible=playerAlive;
+  knife.visible=playerAlive&&weapon===3;
+}
+function setWeapon(n){
+  n=Number(n);
+  if(!weaponDefs[n])return;
+  // Switching slots never removes a purchased weapon or grants ownership.
+  if(!aimLabActive&&n!==3&&!ownedWeapons.has(n)){
+    notify('СНАЧАЛА КУПИ ОРУЖИЕ В МАГАЗИНЕ · B');
+    return;
+  }
+  if(weapon!==n&&matchActive)playSound(n===2?'draw_usp':'weapon_switch',.45);
+  saveActiveWeaponAmmo();
+  weapon=n;reloading=false;reloadToken++;if(n!==8)setAwpScope(false);
+  if(n!==3){
+    const def=weaponDefs[n];
+    if(!ammoPools[n])ammoPools[n]={ammo:def.mag,reserve:def.reserve};
+    ammo=ammoPools[n].ammo;
+    reserve=ammoPools[n].reserve;
+  }else{
+    ammo=0;reserve=0;
+  }
+  syncWeaponModels();
+  if(!aimLabActive)window.fableOnlineSend?.({type:'action',action:'weapon',weapon:n});
+  hudUpdate();
+}
+function reload(){
+  const def=weaponDefs[weapon];
+  if(weapon===3||reloading||ammo>=def.mag||reserve<=0||!matchActive)return;
+  reloading=true;const token=++reloadToken;window.fableOnlineSend?.({type:'action',action:'reload',weapon});notify('ПЕРЕЗАРЯДКА');
+  const reloadSounds={1:'reload_ak',4:'reload_glock',5:'reload_deagle',6:'reload_ump45',7:'reload_m4a1s',10:'reload_p90'};
+  const reloadSound=reloadSounds[weapon];
+  if(reloadSound)playSound(reloadSound,.75);
+  setTimeout(()=>{
+    if(token!==reloadToken)return;
+    const count=Math.min(def.mag-ammo,reserve);ammo+=count;reserve-=count;saveActiveWeaponAmmo();reloading=false;hudUpdate();
+  },def.reload);
+}
+function collides(x,z,r=.38){
+  const mapScale=selectedMap==='sandstone'?.78:1;
+  const boundX=selectedMap==='urban'?47.2:38.2*mapScale,boundZ=selectedMap==='urban'?47.2:37.2*mapScale;
+  const minX=-boundX,maxX=boundX,minZ=-boundZ,maxZ=boundZ;
+  if(x<minX+r||x>maxX-r||z<minZ+r||z>maxZ-r)return true;
+  return solids.some(s=>x+r>s.minX&&x-r<s.maxX&&z+r>s.minZ&&z-r<s.maxZ);
+}
+function findBotPath(sx,sz,tx,tz){
+  const cell=1.6,min=-48,count=60,total=count*count;
+  const index=(x,z)=>z*count+x;
+  const coord=(v)=>min+(v+.5)*cell;
+  const sxg=Math.max(0,Math.min(count-1,Math.floor((sx-min)/cell)));
+  const szg=Math.max(0,Math.min(count-1,Math.floor((sz-min)/cell)));
+  const start=index(sxg,szg),parent=new Int32Array(total);parent.fill(-2);
+  const queue=new Int32Array(total);let head=0,tail=0,goal=-1;
+  queue[tail++]=start;parent[start]=-1;
+  const dirs=[[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[1,-1],[-1,1],[1,1]];
+  while(head<tail){
+    const cur=queue[head++],cx=cur%count,cz=Math.floor(cur/count),wx=coord(cx),wz=coord(cz);
+    if(Math.hypot(wx-tx,wz-tz)<=2.35){goal=cur;break;}
+    for(const [ox,oz] of dirs){
+      const nx=cx+ox,nz=cz+oz;if(nx<0||nz<0||nx>=count||nz>=count)continue;
+      const ni=index(nx,nz);if(parent[ni]!==-2)continue;
+      const px=coord(nx),pz=coord(nz);
+      if(collides(px,pz,.43))continue;
+      if(ox&&oz&&(collides(coord(cx+ox),wz,.43)||collides(wx,coord(cz+oz),.43)))continue;
+      parent[ni]=cur;queue[tail++]=ni;
+    }
+  }
+  if(goal<0)return [];
+  const route=[];for(let at=goal;at!==start&&at>=0;at=parent[at])route.push({x:coord(at%count),z:coord(Math.floor(at/count))});
+  route.reverse();return route;
+}
+function respawnPlayer(){
+  const occupied=bots.filter(b=>b.alive&&b.team===playerTeam).map(b=>({x:b.root.position.x,z:b.root.position.z}));
+  const p=chooseSpawn(playerTeam,null,occupied);camera.position.set(p[0],playerSpawnY(p[0],p[1]),p[1]);velocityY=0;grounded=true;health=100;armor=0;
+  playerInvulnerableUntil=performance.now()+2200;hudUpdate();notify('ВОЗРОЖДЕНИЕ');
+}
+function damagePlayer(amount,killerId=null){
+  if(!playerAlive||performance.now()<playerInvulnerableUntil||!matchActive)return;
+  playSound('player_hit',.65);
+  const absorbed=Math.min(armor,amount*.65);
+  armor=Math.round(Math.max(0,armor-absorbed));
+  health=Math.round(Math.max(0,health-(amount-absorbed)));hudUpdate();
+  if(health===0){
+    deaths++;playerAlive=false;spectatorMode=true;
+    playSound('player_death',.55);
+    gun.visible=false;arms.visible=false;knife.visible=false;
+    spectatorBot=bots.find(b=>b.alive&&b.team===playerTeam)||null;
+    notify('ВЫ УБИТЫ — РЕЖИМ НАБЛЮДАТЕЛЯ');
+    window.fableOnlineSend?.({type:'death',killerId});
+    hudUpdate();
+  }
+}
+function killBot(bot){
+  if(!bot.alive)return;bot.alive=false;scene.remove(bot.root);kills++;money+=300;hudUpdate();
+  notify('УБИЙСТВО · +$300');
+  addKillFeed('ВЫ',weaponDefs[weapon]?.name||'AK-47');
+  notify('ПРОТИВНИК УСТРАНЁН');
+  bot.nextRespawn=Infinity;
+}
+function clearShot(from,to){
+  // Проверяем отрезок выстрела по реальным мировым границам всех твёрдых
+  // объектов карты. Box3 учитывает масштаб mapRoot и не зависит от Raycaster.
+  const delta=new THREE.Vector3().subVectors(to,from);
+  const distance=delta.length();
+  if(distance<0.05)return true;
+  const ray=new THREE.Ray(from,delta.multiplyScalar(1/distance));
+  const box=new THREE.Box3();
+  const hitPoint=new THREE.Vector3();
+  for(const solid of solids){
+    const mesh=solid.mesh;
+    mesh.updateWorldMatrix(true,false);
+    box.setFromObject(mesh);
+    if(!box.isEmpty()&&ray.intersectBox(box,hitPoint)){
+      const hitDistance=from.distanceTo(hitPoint);
+      // Не считаем касание самой цели/последних сантиметров препятствием.
+      if(hitDistance>0.08&&hitDistance<distance-0.18)return false;
+    }
+  }
+  return true;
+}
+function shoot(){
+  if((!controls.isLocked&&!touchControlsActive)||!matchActive||matchEnded||!playerAlive||roundFreezeSeconds>0)return;
+  if(aimLabActive){aimLabShoot();return;}
+  const now=performance.now(),def=weaponDefs[weapon];
+  if(now-lastShot<def.delay||reloading)return;
+  lastShot=now;
+  window.fableOnlineSend?.({type:'action',action:'fire'});
+  if(weapon!==3){
+    const rifle=[1,6,7,9,10].includes(weapon),sniper=weapon===8,heavy=weapon===5;
+    recoilKick=Math.min(recoilKick+(sniper?.11:rifle?.075:heavy?.085:.035),.30);
+    recoilSide+=(Math.random()-.5)*(rifle?.035:heavy?.028:.014);
+    recoilRoll+=(Math.random()-.5)*.018;
+    cameraRecoil=Math.min(cameraRecoil+(sniper?.028:rifle?.014:heavy?.018:.006),.16);
+    shotBloom=Math.min(shotBloom+(sniper?.0004:rifle?.0032:heavy?.004:.0012),.025);
+  }
+  if(weapon===3){
+    playSound('knife_swing',.65);
+    const candidates=bots.filter(b=>b.alive&&b.team===enemyTeam);
+    const target=candidates.map(b=>({b,d:camera.position.distanceTo(b.root.position)})).filter(o=>o.d<2.7).sort((a,b)=>a.d-b.d)[0];
+    if(target){target.b.hp=Math.max(0,target.b.hp-GAME_DAMAGE);if(target.b.hp<=0)killBot(target.b);else notify('ПОПАДАНИЕ');}else notify('СЛИШКОМ ДАЛЕКО');
+    knife.rotation.x=-.8;setTimeout(()=>knife.rotation.x=0,130);return;
+  }
+  if(ammo<=0){notify('НЕТ ПАТРОНОВ — НАЖМИ R');return;}
+  const shotSounds={1:'gunshot_ak',2:'gunshot_usp',4:'gunshot_glock',5:'gunshot_deagle',6:'gunshot_ump45',7:'gunshot_m4a1s',10:'gunshot_p90'};
+  const shotSound=shotSounds[weapon];
+  if(shotSound)playSound(shotSound,.72);
+  ammo--;saveActiveWeaponAmmo();hudUpdate();
+  const airbornePenalty=grounded?0:0.03;
+  const spread=def.spread+shotBloom+airbornePenalty;
+  // Randomized shot dispersion grows during sustained fire and settles after a pause.
+  raycaster.setFromCamera(new THREE.Vector2((Math.random()-.5)*spread,(Math.random()-.5)*spread),camera);
+  raycaster.far=140;
+  const parts=[];for(const b of bots)if(b.alive)b.root.traverse(o=>{if(o.isMesh)parts.push(o);});
+  const remoteParts=[];for(const remote of remotePlayers.values())remote.root.traverse(o=>{if(o.isMesh)remoteParts.push(o);});
+  const hits=raycaster.intersectObjects([...parts,...remoteParts,...solids.map(s=>s.mesh)],false);
+  const tracerStart=raycaster.ray.origin.clone();
+  const tracerEnd=hits.length?hits[0].point.clone():tracerStart.clone().add(raycaster.ray.direction.clone().multiplyScalar(140));
+  spawnTracer(tracerStart,tracerEnd,0xffd36a);
+  if(hits.length){
+    const hit=hits[0];
+    const remoteTarget=hit.object.userData.playerId;
+    if(remoteTarget&&remoteTarget!==window.fableOnlinePlayerId){
+      const zone=hit.object===remotePlayers.get(remoteTarget)?.root.children[1]?'head':'body';
+      const damage=weapon===8?100:Math.max(1,Math.round(GAME_DAMAGE*(zone==='head'?2:1)));
+      window.fableOnlineSend?.({type:'action',action:'hit',targetId:remoteTarget,damage,weapon,zone});
+      notify('ПОПАДАНИЕ ПО ИГРОКУ');
+    }
+    const bot=bots.find(b=>b.alive&&b.root.getObjectById(hit.object.id));
+    if(bot){
+      if(bot.team===playerTeam){}
+      else {
+        const zone=hit.object.userData.hitZone||'body';
+        if(zone==='head')playSound('headshot',.32);
+        const zoneMultiplier=zone==='head'?3:zone==='legs'?.75:1;
+        // Все виды оружия используют одинаковый базовый урон; зона попадания даёт общий множитель.
+        const dealt=weapon===8?100:Math.max(1,Math.round(GAME_DAMAGE*zoneMultiplier));
+        bot.hp=Math.max(0,bot.hp-dealt);
+        if(bot.hp<=0)killBot(bot);
+      }
+    }
+  }
+  // Recoil moves the weapon model only; camera orientation remains controlled by mouse input.
+}
+async function startMatch(){
+  if((selectedMap==='custom'||selectedMap==='dust2')){
+    try{notify(selectedMap==='dust2'?'ЗАГРУЗКА CS DUST 2…':'ЗАГРУЗКА ПОЛЬЗОВАТЕЛЬСКОЙ КАРТЫ…');await loadCustomMap();}
+    catch(error){console.error(error);notify('ОШИБКА КАРТЫ: '+error.message);throw error;}
+  }
+  setLoop('menu_music',false);
+  aimLabActive=selectedMap==='aimlab';aimLabShots=0;aimLabHits=0;aimLabLastShot=0;aimLabWeaponIndex=0;
+  kills=0;deaths=0;health=100;armor=0;money=800;buySeconds=aimLabActive?0:15;roundFreezeSeconds=aimLabActive?0:6;hasHelmet=false;resetRoundAmmo(true);setWeapon(aimLabActive?1:2);playerAlive=true;spectatorMode=false;spectatorBot=null;gun.visible=!aimLabActive&&weapon!==3;arms.visible=!aimLabActive;knife.visible=!aimLabActive&&weapon===3;matchSeconds=aimLabActive?3600:100;matchEnded=false;matchActive=true;roundNumber=1;roundsBlue=0;roundsRed=0;
+  camera.rotation.order='YXZ';camera.rotation.set(0,0,0,'YXZ');recoilKick=0;recoilSide=0;recoilRoll=0;cameraRecoil=0;appliedCameraRecoil=0;shotBloom=0;
+  const p=assignRoundSpawns();camera.position.set(p[0],1.7,p[1]);hudUpdate();playSound('round_start',.8);
+  if(aimLabActive){createAimLabPanel();for(const t of aimLabTargets)resetAimLabTarget(t);notify('AIM LAB · ПОПАДАЙ ПО СВЕТЯЩИМСЯ СФЕРАМ');}else{clearAimLabPanel();notify('ЗАКУПКА · СТАРТ ЧЕРЕЗ 6 СЕКУНД');}
+  menu.style.display='none';hud.style.display='block';enterGameplay();
+}
+window.rebornStartMatch=startMatch;
+function onlineApplyRoundEnd(data){
+  if(!isOnlineMatch||!matchActive)return;
+  matchActive=false;onlineTimeoutSent=false;roundsBlue=Number(data.score?.CT)||0;roundsRed=Number(data.score?.T)||0;
+  hudUpdate();playSound('round_lose',.65);notify(data.winner?(data.winner===(playerTeam==='blue'?'CT':'T')?'РАУНД ЗА ВАМИ':'РАУНД ЗА ПРОТИВНИКОМ'):'НИЧЬЯ В РАУНДЕ');
+  if(roundsBlue>=13||roundsRed>=13){endMatch(playerTeam==='blue'?roundsBlue>roundsRed:roundsRed>roundsBlue);return;}
+  if(window.fableOnlineIsHost)setTimeout(()=>window.fableOnlineSend?.({type:'next_round'}),2300);
+}
+function onlineApplyRoundStart(data){
+  if(!isOnlineMatch)return;
+  roundNumber=Number(data.round)||roundNumber+1;roundsBlue=Number(data.score?.CT)||0;roundsRed=Number(data.score?.T)||0;
+  health=100;armor=0;buySeconds=15;roundFreezeSeconds=6;matchSeconds=100;playerAlive=true;spectatorMode=false;spectatorBot=null;onlineTimeoutSent=false;
+  resetRoundAmmo();setWeapon(weapon);gun.visible=weapon!==3;arms.visible=true;knife.visible=weapon===3;
+  const p=assignRoundSpawns();camera.position.set(p[0],1.7,p[1]);playerInvulnerableUntil=performance.now()+1800;matchActive=true;matchEnded=false;hudUpdate();enterGameplay();notify('РАУНД '+roundNumber+' · ЗАКУПКА');
+}
+window.rebornOnlineRoundEnd=onlineApplyRoundEnd;window.rebornOnlineRoundStart=onlineApplyRoundStart;
+function endRound(won){
+  if(isOnlineMatch||!matchActive||matchEnded)return;matchActive=false;
+  if(won){if(playerTeam==='blue')roundsBlue++;else roundsRed++;}else{if(playerTeam==='blue')roundsRed++;else roundsBlue++;}
+  const roundReward=won?2300:1400;money+=roundReward;
+  hudUpdate();playSound(won?'round_win':'round_lose',.8);notify((won?'РАУНД ЗА ВАМИ':'РАУНД ЗА ПРОТИВНИКОМ')+' · +$'+roundReward);
+  if(roundsBlue>=13||roundsRed>=13){endMatch(playerTeam==='blue'?roundsBlue>roundsRed:roundsRed>roundsBlue);return;}
+  roundNumber++;setTimeout(()=>{if(matchEnded)return;health=100;armor=0;buySeconds=15;roundFreezeSeconds=6;resetRoundAmmo();setWeapon(weapon);playerAlive=true;spectatorMode=false;spectatorBot=null;gun.visible=weapon!==3;arms.visible=true;knife.visible=weapon===3;kills=0;matchSeconds=100;const p=assignRoundSpawns();camera.position.set(p[0],1.7,p[1]);playerInvulnerableUntil=performance.now()+1800;matchActive=true;hudUpdate();enterGameplay();notify('ЗАКУПКА · СТАРТ ЧЕРЕЗ 6 СЕКУНД');},2200);
+}
+function endMatch(won){
+  if(matchEnded)return;matchEnded=true;matchActive=false;clearAimLabPanel();playSound(won?'round_win':'round_lose',.9);notify(won?'ПОБЕДА В МАТЧЕ':'ПОРАЖЕНИЕ');
+  setTimeout(()=>{controls.unlock();setLoop('menu_music',true,.35);menu.style.display='grid';$('#menuTitle').textContent=won?'ПОБЕДА':'МАТЧ ОКОНЧЕН';$('#menuText').textContent='Результат: '+kills+' фрагов · '+deaths+' смертей. Нажми, чтобы сыграть ещё раз.';},1200);
+}
+function openExitConfirm(){
+  if(!matchActive||matchEnded||exitConfirmOpen)return;
+  exitConfirmOpen=true;pauseMenuOpen=true;mouseFireHeld=false;touchFireHeld=false;
+  move.forward=move.back=move.left=move.right=move.shift=move.crouch=false;
+  const dialog=$('#exitConfirm');dialog.classList.add('visible');dialog.setAttribute('aria-hidden','false');
+  if(controls.isLocked)controls.unlock();
+}
+function closeExitConfirm(){
+  if(!exitConfirmOpen)return;
+  exitConfirmOpen=false;pauseMenuOpen=false;
+  const dialog=$('#exitConfirm');dialog.classList.remove('visible');dialog.setAttribute('aria-hidden','true');
+  if(matchActive&&!matchEnded&&playerAlive)enterGameplay();
+}
+function confirmExitMatch(){
+  exitConfirmOpen=false;pauseMenuOpen=false;matchActive=false;matchEnded=true;clearAimLabPanel();buyMenuOpen=false;
+  $('#exitConfirm').classList.remove('visible');$('#exitConfirm').setAttribute('aria-hidden','true');
+  $('#buyMenu').classList.remove('open');$('#buyMenu').setAttribute('aria-hidden','true');
+  controls.unlock();setLoop('menu_music',true,.35);hud.style.display='none';menu.style.display='grid';
+  $('#menuTitle').innerHTML='МАТЧ <em>ЗАВЕРШЁН</em>';
+  $('#menuText').textContent='Ты покинул матч. Нажми «Играть», чтобы начать новый.';
+  
+}
+$('#exitContinue').addEventListener('click',closeExitConfirm);
+$('#exitLeave').addEventListener('click',confirmExitMatch);
+$('#pauseSettings').addEventListener('click',()=>{
+  const modal=$('#settingsModal');
+  modal.classList.add('visible');modal.setAttribute('aria-hidden','false');
+});
+
+controls.addEventListener('lock',()=>{setLoop('menu_music',false);menu.style.display='none';hud.style.display='block';});
+controls.addEventListener('unlock',()=>{setLoop('footsteps',false);if(buyMenuOpen||exitConfirmOpen)return;if(!matchEnded&&!matchActive){leaveGameplayTouchUI();setLoop('menu_music',true,.35);menu.style.display='grid';hud.style.display='none';}});
+addEventListener('keydown',e=>{
+  if(e.code==='F6'){if(!e.repeat)toggleSpawnEditor();return;}
+  if(spawnEditorActive)return;
+  if(e.code==='KeyW')move.forward=true;if(e.code==='KeyS')move.back=true;
+  if(e.code==='KeyA')move.left=true;if(e.code==='KeyD')move.right=true;
+  if(e.code==='ShiftLeft'||e.code==='ShiftRight')move.shift=true;
+  if(e.code==='KeyC')move.crouch=true;
+  if(e.code==='Space'&&grounded&&controls.isLocked&&roundFreezeSeconds<=0){playSound('jump',.55);velocityY=6.2;grounded=false;}
+  if(e.code==='KeyB'){if(buyMenuOpen)closeBuyMenu();else openBuyMenu();return;}
+  if(e.code==='Escape'&&buyMenuOpen){e.preventDefault();closeBuyMenu();return;}
+  if(e.code==='Escape'&&matchActive&&!matchEnded){e.preventDefault();e.stopImmediatePropagation();openExitConfirm();return;}
+  if(e.code==='KeyR')reload();
+  if(e.code==='KeyF'&&controls.isLocked&&matchActive&&playerAlive&&!buyMenuOpen&&inspectTimer<=0)inspectTimer=1.15;
+  if(e.code==='Digit1')setWeapon(1);
+  if(e.code==='Digit2')setWeapon(2);if(e.code==='Digit3')setWeapon(3);
+  if(e.code==='Digit4')setWeapon(4);if(e.code==='Digit5')setWeapon(5);
+  if(e.code==='Digit6')setWeapon(6);if(e.code==='Digit7')setWeapon(7);if(e.code==='Digit8')setWeapon(8);
+  if(e.code==='Digit9')setWeapon(9);if(e.code==='Digit0')setWeapon(10);
+});
+addEventListener('keyup',e=>{
+  if(e.code==='KeyW')move.forward=false;if(e.code==='KeyS')move.back=false;
+  if(e.code==='KeyA')move.left=false;if(e.code==='KeyD')move.right=false;
+  if(e.code==='ShiftLeft'||e.code==='ShiftRight')move.shift=false;
+  if(e.code==='KeyC')move.crouch=false;
+});
+addEventListener('mousedown',e=>{
+  if(e.button===2){if(weapon===8)setAwpScope(true);return;}
+  if(e.button!==0)return;
+  mouseFireHeld=true;
+  shoot();
+});
+addEventListener('mouseup',e=>{if(e.button===0)mouseFireHeld=false;if(e.button===2)setAwpScope(false);});
+addEventListener('blur',()=>{mouseFireHeld=false;});
+document.addEventListener('pointerlockchange',()=>{if(!controls.isLocked)mouseFireHeld=false;});
+function updateBots(dt,now){
+  if(roundFreezeSeconds>0)return;
+  const living=bots.filter(b=>b.alive);
+  // Solid body separation: resolve overlap several times before AI movement.
+  const bodyGap=1.02;
+  for(let pass=0;pass<3;pass++){
+    for(let i=0;i<living.length;i++)for(let j=i+1;j<living.length;j++){
+      const a=living[i].root.position,b=living[j].root.position;
+      let dx=b.x-a.x,dz=b.z-a.z,d=Math.hypot(dx,dz);
+      if(d>=bodyGap)continue;
+      if(d<.001){dx=(i%2?1:-1);dz=(j%2?1:-1);d=Math.hypot(dx,dz);}
+      const overlap=bodyGap-d,ux=dx/d,uz=dz/d;
+      const ax=a.x-ux*overlap*.5,az=a.z-uz*overlap*.5;
+      const bx=b.x+ux*overlap*.5,bz=b.z+uz*overlap*.5;
+      const canA=!collides(ax,az,.42),canB=!collides(bx,bz,.42);
+      if(canA&&canB){a.x=ax;a.z=az;b.x=bx;b.z=bz;}
+      else if(canA){a.x-=ux*overlap;a.z-=uz*overlap;}
+      else if(canB){b.x+=ux*overlap;b.z+=uz*overlap;}
+    }
+  }
+  for(const bot of bots){
+    if(!bot.alive)continue;
+    const pos=bot.root.position;
+    let target=null,dist=Infinity;
+    if(bot.team!==playerTeam){
+      if(playerAlive){
+        target={position:camera.position,isPlayer:true};
+        dist=Math.hypot(camera.position.x-pos.x,camera.position.z-pos.z);
+      }
+      for(const ally of living){
+        if(!ally.alive||ally.team!==playerTeam)continue;
+        const d=Math.hypot(ally.root.position.x-pos.x,ally.root.position.z-pos.z);
+        if(d<dist){dist=d;target={position:ally.root.position,bot:ally};}
+      }
+    }else{
+      // CT teammates hunt only red-team bots; never treat the player as an enemy or follow target.
+      for(const enemy of living){
+        if(enemy===bot||!enemy.alive||enemy.team===bot.team)continue;
+        const d=Math.hypot(enemy.root.position.x-pos.x,enemy.root.position.z-pos.z);
+        if(d<dist){dist=d;target={position:enemy.root.position,bot:enemy};}
+      }
+    }
+    // Цель каждый кадр выбирается по ближайшему противнику; фиксированных маршрутных точек нет.
+    bot.phase+=dt*7;
+    const combatRange=40;
+    const movingBot=dist>combatRange;
+    if(bot.mixer){bot.mixer.update(dt);setTeamCharacterAnimation(bot,movingBot?'run':'idle');}
+    const stride=movingBot?Math.sin(bot.phase)*.52:0;
+    bot.legs[0].rotation.x=stride;bot.legs[1].rotation.x=-stride;
+    bot.feet[0].rotation.x=-stride*.42;bot.feet[1].rotation.x=stride*.42;
+    bot.arms[0].rotation.x=-stride*.48;bot.arms[1].rotation.x=stride*.48;
+    bot.torso.position.y=1.28+(movingBot?Math.abs(Math.sin(bot.phase*2))*.035:0);
+    bot.chest.position.y=1.42+(movingBot?Math.abs(Math.sin(bot.phase*2))*.035:0);
+    bot.head.position.y=1.88+(movingBot?Math.abs(Math.sin(bot.phase*2))*.035:0);
+    if(!target)continue;
+    const dx=target.position.x-pos.x,dz=target.position.z-pos.z,d=Math.hypot(dx,dz);
+    // Rebuild a compact grid route when needed; target motion alone does not force a full search every frame.
+    if(now>bot.pathAt||!bot.path.length||!bot.pathTarget||Math.hypot(target.position.x-bot.pathTarget.x,target.position.z-bot.pathTarget.z)>2.2){
+      bot.path=findBotPath(pos.x,pos.z,target.position.x,target.position.z);
+      bot.pathTarget={x:target.position.x,z:target.position.z};bot.pathCursor=0;bot.pathAt=now+620+(bot.index%4)*75;
+    }
+    while(bot.pathCursor<bot.path.length&&Math.hypot(bot.path[bot.pathCursor].x-pos.x,bot.path[bot.pathCursor].z-pos.z)<1.05)bot.pathCursor++;
+    const waypoint=bot.path[bot.pathCursor]||target.position;
+    const moveDx=waypoint.x-pos.x,moveDz=waypoint.z-pos.z;
+    bot.root.rotation.y=Math.atan2(dx,dz);
+    const muzzle=pos.clone().add(new THREE.Vector3(Math.sin(bot.root.rotation.y)*.48,1.55,Math.cos(bot.root.rotation.y)*.48));
+    const aim=target.position.clone?target.position.clone():new THREE.Vector3(target.position.x,1.25,target.position.z);
+    aim.y=target.isPlayer?camera.position.y:1.25;
+    const hasSight=clearShot(muzzle,aim);
+    if(d>combatRange||!hasSight){
+      const waypointDistance=Math.hypot(moveDx,moveDz);
+      const step=Math.min(4.6*dt,Math.max(.12,waypointDistance-.48));
+      const baseAngle=Math.atan2(moveDx,moveDz);
+      if(now>(bot.nextThink||0)){
+        bot.nextThink=now+850+Math.random()*900;
+        bot.pathBias=Math.random()<.5?-1:1;
+      }
+      // Бот сам выбирает направление обхода: проверяет несколько углов,
+      // избегает стен и союзников, но продолжает двигаться к выбранному врагу.
+      const bias=bot.pathBias||1;
+      const offsets=[0,bias*.42,-bias*.42,bias*.88,-bias*.88,bias*1.35,-bias*1.35,bias*2.05,-bias*2.05,bias*2.7,-bias*2.7,Math.PI];
+      let best=null,bestScore=Infinity;
+      for(const offset of offsets){
+        const angle=baseAngle+offset;
+        const vx=Math.sin(angle),vz=Math.cos(angle);
+        const nx=pos.x+vx*step,nz=pos.z+vz*step;
+        if(collides(nx,nz,.38))continue;
+        let crowdPenalty=0,blocked=false;
+        for(const other of living){
+          if(other===bot||!other.alive)continue;
+          const od=Math.hypot(nx-other.root.position.x,nz-other.root.position.z);
+          const current=Math.hypot(pos.x-other.root.position.x,pos.z-other.root.position.z);
+          if(od<1.02&&(current>=1.02||od<current-.005)){blocked=true;break;}
+          if(od<1.35)crowdPenalty+=(1.35-od)*1.8;
+        }
+        if(blocked)continue;
+        const remaining=Math.hypot(waypoint.x-nx,waypoint.z-nz);
+        const score=remaining+Math.abs(offset)*.38+crowdPenalty+Math.random()*.035;
+        if(score<bestScore){bestScore=score;best=[nx,nz];}
+      }
+      if(best){pos.x=best[0];pos.z=best[1];}
+      else{
+        bot.path=[];bot.pathAt=0;bot.pathBias=-(bot.pathBias||1);
+        const angle=baseAngle+(bot.pathBias||1)*Math.PI/2;
+        const nx=pos.x+Math.sin(angle)*step,nz=pos.z+Math.cos(angle)*step;
+        const teammateClear=living.every(other=>other===bot||!other.alive||Math.hypot(nx-other.root.position.x,nz-other.root.position.z)>=1.02);
+        if(!collides(nx,nz,.42)&&teammateClear)pos.set(nx,0,nz);
+      }
+      const moved=Math.hypot(pos.x-bot.lastX,pos.z-bot.lastZ);
+      if(moved<.025)bot.stuckTime=(bot.stuckTime||0)+dt;else bot.stuckTime=0;
+      bot.lastX=pos.x;bot.lastZ=pos.z;
+      if(bot.stuckTime>.72){bot.path=[];bot.pathAt=0;bot.pathCursor=0;bot.pathBias=-(bot.pathBias||1);bot.stuckTime=0;bot.nextThink=0;}
+    }else if(hasSight&&now>bot.nextShot){
+      bot.nextShot=now+(bot.team==='blue'?520:560)+Math.random()*260;
+      const hitChance=Math.max(.24,Math.min(.72,.76-d*.012));
+      const hit=Math.random()<hitChance;
+      const missSpread=hit?0:Math.max(.7,d*.075);
+      const tracerEnd=aim.clone();
+      if(!hit){
+        tracerEnd.x+=(Math.random()-.5)*missSpread*2;
+        tracerEnd.y+=(Math.random()-.5)*missSpread*.65;
+        tracerEnd.z+=(Math.random()-.5)*missSpread*2;
+      }
+      spawnTracer(muzzle,tracerEnd,bot.team==='blue'?0x62c8ff:0xff694f);
+      playSound('gunshot_ak',.22);
+      if(hit&&target.isPlayer&&bot.team===enemyTeam)damagePlayer(GAME_DAMAGE);
+      else if(hit&&target.bot&&target.bot.alive){
+        target.bot.hp=Math.max(0,target.bot.hp-GAME_DAMAGE);
+        if(target.bot.hp<=0){
+          target.bot.alive=false;scene.remove(target.bot.root);target.bot.nextRespawn=Infinity;
+          addKillFeed(bot.team==='blue'?'СОЮЗНИК':'ПРОТИВНИК',bot.weaponName);
+        }
+      }
+    }
+  }
+  // A dead player spectates a surviving CT teammate until the round is decided.
+  if(spectatorMode){
+    if(!spectatorBot||!spectatorBot.alive)spectatorBot=bots.find(b=>b.alive&&b.team===playerTeam)||null;
+    if(spectatorBot){
+      const p=spectatorBot.root.position, a=spectatorBot.root.rotation.y;
+      camera.position.set(p.x-Math.sin(a)*3.2,2.25,p.z-Math.cos(a)*3.2);
+      camera.lookAt(p.x,1.35,p.z);
+    }
+  }
+  const alliesAlive=bots.some(b=>b.alive&&b.team===playerTeam);
+  const enemiesAlive=bots.some(b=>b.alive&&b.team===enemyTeam);
+  if(!enemiesAlive)endRound(true);
+  else if(!alliesAlive&&!playerAlive)endRound(false);
+}
+let previous=performance.now(),hudClock=0;
+function animate(now){
+  requestAnimationFrame(animate);
+  const dt=Math.min((now-previous)/1000,.04);previous=now;
+  if(pauseMenuOpen){renderer.render(scene,camera);return;}
+  updateOnlinePlayers(dt,now);
+  onlineStateClock+=dt;
+  if(onlineStateClock>=.08){
+    onlineStateClock=0;
+    if(matchActive&&!matchEnded&&playerAlive&&!aimLabActive){
+      window.fableOnlineSend?.({type:'state',x:camera.position.x,y:camera.position.y,z:camera.position.z,yaw:camera.rotation.y,pitch:camera.rotation.x,moving:move.forward||move.back||move.left||move.right,eyeHeight:move.crouch?1.12:1.7,crouching:move.crouch,grounded,weapon,health,armor,ammo,reserve,alive:playerAlive});
+    }
+  }
+  if(matchActive&&roundFreezeSeconds>0){
+    roundFreezeSeconds=Math.max(0,roundFreezeSeconds-dt);
+    buySeconds=Math.max(0,buySeconds-dt);
+    if(buyMenuOpen)$('#buyTimer').textContent=formatTime(buySeconds);
+    if(roundFreezeSeconds===0){notify('БОЙ НАЧАЛСЯ');}
+  }else if(matchActive&&buySeconds>0){buySeconds=Math.max(0,buySeconds-dt);if(buyMenuOpen)$('#buyTimer').textContent=formatTime(buySeconds);}
+  if(matchActive&&buySeconds<=0&&buyMenuOpen){closeBuyMenu();notify('ВРЕМЯ ПОКУПКИ ЗАКОНЧИЛОСЬ');}
+  if(aimLabActive&&matchActive&&!matchEnded)updateAimLabTargets(now);
+  if(!spawnEditorActive&&(controls.isLocked||touchControlsActive)&&matchActive&&!matchEnded&&roundFreezeSeconds<=0){
+    const forward=Number(move.forward)-Number(move.back),side=Number(move.right)-Number(move.left);
+    const movingInput=forward!==0||side!==0;
+    const targetMoveBlend=playerAlive&&movingInput?1:0;
+    playerMoveBlend+=(targetMoveBlend-playerMoveBlend)*Math.min(1,dt*(targetMoveBlend?10:7));
+    const speed=(move.crouch?3.1:(move.shift?7.8:5.2))*dt;
+    const len=Math.hypot(forward,side)||1;
+    if(playerAlive){
+      const oldX=camera.position.x,oldZ=camera.position.z;
+      const moving=movingInput;
+      setLoop('footsteps',moving,.32);
+      if(forward)controls.moveForward(forward/len*speed);
+      if(side)controls.moveRight(side/len*speed);
+      if(collides(camera.position.x,oldZ))camera.position.x=oldX;
+      if(collides(camera.position.x,camera.position.z))camera.position.z=oldZ;
+      velocityY-=16*dt;camera.position.y+=velocityY*dt;
+      const floorEye=((selectedMap==='custom'||selectedMap==='dust2')||selectedMap==='dust2'?customMapGroundY(camera.position.x,camera.position.z):0)+(move.crouch?1.12:1.7);
+      if(camera.position.y<floorEye){camera.position.y=floorEye;velocityY=0;grounded=true;}
+      if(grounded)camera.position.y+=(floorEye-camera.position.y)*Math.min(1,dt*16);
+      if(grounded&&moving)playerWalkPhase+=dt*(move.shift?13:move.crouch?6:9);
+      playerStrafeLean+=(side*.035-playerStrafeLean)*Math.min(1,dt*8);
+    }
+    if((mouseFireHeld||touchFireHeld)&&playerAlive)shoot();
+    if(!playerAlive||(!forward&&!side))setLoop('footsteps',false);
+    if(!aimLabActive)updateBots(dt,now);matchSeconds-=dt;
+    if(matchSeconds<=0){if(aimLabActive){matchSeconds=3600;}else if(isOnlineMatch){if(window.fableOnlineIsHost&&!onlineTimeoutSent){onlineTimeoutSent=true;window.fableOnlineSend?.({type:'round_timeout'});}}else endRound(bots.filter(b=>b.alive&&b.team===playerTeam).length+(playerAlive?1:0)>bots.filter(b=>b.alive&&b.team===enemyTeam).length);}
+    // Weapon sway is cosmetic; the camera is never rotated by the firing animation.
+    recoilKick=Math.max(0,recoilKick-dt*(weapon===1?1.15:1.7));
+    recoilSide*=Math.max(0,1-dt*9);recoilRoll*=Math.max(0,1-dt*10);
+    cameraRecoil=Math.max(0,cameraRecoil-dt*.055);shotBloom=Math.max(0,shotBloom-dt*.012);
+    const recoilDelta=cameraRecoil-appliedCameraRecoil;
+    camera.rotation.x=clamp(camera.rotation.x+recoilDelta,-1.35,1.35);appliedCameraRecoil=cameraRecoil;
+    const walkWave=Math.sin(playerWalkPhase),walkDouble=Math.sin(playerWalkPhase*2);
+    const moveBob=playerMoveBlend*(move.crouch ? .012 : .026);
+    const jumpOffset=grounded?0:clamp((camera.position.y-(move.crouch?1.12:1.7))*.035,-.035,.045);
+    gun.position.y=-.12+walkDouble*moveBob*.55+Math.sin(now*.004)*.002-recoilKick*.62-jumpOffset;
+    gun.position.z=recoilKick*.9+Math.abs(walkWave)*playerMoveBlend*.025;
+    gun.position.x=.1+walkWave*moveBob*.45+recoilSide;
+    gun.rotation.x=-recoilKick*1.35+walkDouble*playerMoveBlend*.018;
+    gun.rotation.y=walkWave*playerMoveBlend*.018;
+    gun.rotation.z=recoilRoll-playerStrafeLean*.42+walkWave*playerMoveBlend*.012;
+    arms.position.set(playerStrafeLean*.18,move.crouch?-.10:0,Math.abs(walkWave)*playerMoveBlend*.018);
+    arms.rotation.set(walkDouble*playerMoveBlend*.012,-playerStrafeLean*.18,playerStrafeLean*.65+walkWave*playerMoveBlend*.012);
+    if(inspectTimer>0){
+      inspectTimer=Math.max(0,inspectTimer-dt);
+      const p=1-inspectTimer/1.15;
+      const wave=Math.sin(Math.PI*p);
+      if(weapon===3){
+        knife.rotation.y=wave*.72;
+        knife.rotation.x=-wave*.38;
+        knife.position.y=wave*.12;
+      }else{
+        gun.rotation.y=wave*.62;
+        gun.rotation.x+=wave*.18;
+        gun.rotation.z+=wave*.12;
+        gun.position.x+=wave*.22;
+        gun.position.y+=wave*.10;
+        gun.position.z-=wave*.18;
+      }
+    }else{
+      knife.rotation.set(0,0,0);
+      knife.position.y=0;
+      gun.rotation.y=0;
+    }
+    hudClock+=dt;if(hudClock>.25){hudClock=0;$('#timer').textContent=formatTime(matchSeconds);}
+  }
+  renderer.render(scene,camera);
+}
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();if(renderer.domElement.parentElement===menuCharacterStage)sizeMenuCharacterView();else{renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio||1,touchControlsActive?1:1.25));}});
+hudUpdate();requestAnimationFrame(animate);
+
+
+function purchaseItem(item){
+  if(!buyMenuOpen||!matchActive||item.disabled||buySeconds<=0){
+    $('#buyMessage').textContent='Покупка сейчас недоступна';return;
+  }
+  if(money<item.price){
+    $('#buyMessage').textContent='Не хватает $'+(item.price-money)+' для покупки';return;
+  }
+  if(item.action==='armor'){armor=100;hasHelmet=false;}
+  else if(item.action==='helmet'){armor=100;hasHelmet=true;}
+  else if(item.action==='ak'){
+    ownedWeapons.add(1);persistOwnedWeapons();ammoPools[1]={ammo:30,reserve:90};setWeapon(1);
+  }
+  else if(item.action==='usp'){
+    ownedWeapons.add(2);persistOwnedWeapons();ammoPools[2]={ammo:12,reserve:36};setWeapon(2);
+  }
+  else if(item.action.startsWith('weapon_')){
+    const id=Number(item.action.slice(7)),def=weaponDefs[id];
+    if(!def){ $('#buyMessage').textContent='Оружие пока недоступно';return; }
+    ownedWeapons.add(id);persistOwnedWeapons();ammoPools[id]={ammo:def.mag,reserve:def.reserve};setWeapon(id);
+  }
+  else if(item.action==='ammo'){
+    const pool=ammoPools[weapon],def=weaponDefs[weapon];
+    if(!pool||!def||weapon===3){$('#buyMessage').textContent='Для этого предмета нет боезапаса';return;}
+    if(pool.reserve>=def.reserve){$('#buyMessage').textContent='Запас патронов уже полный';return;}
+    pool.reserve=def.reserve;reserve=pool.reserve;ammo=pool.ammo;
+  }
+  else if(item.action==='medkit'){if(health>=100){$('#buyMessage').textContent='Здоровье уже полное';return;}health=Math.min(100,health+50);}
+  else {$('#buyMessage').textContent='Этот предмет пока не добавлен в игру';return;}
+  money-=item.price;playSound('weapon_buy',.65);
+  $('#buyMessage').textContent='КУПЛЕНО: '+item.name;
+  hudUpdate();renderBuyMenu();
+}
+function openBuyMenu(){
+  if(!matchActive||matchEnded||buySeconds<=0||!playerAlive||buyMenuOpen)return;
+  buyMenuOpen=true;buyMenu.classList.add('open');buyMenu.setAttribute('aria-hidden','false');
+  renderBuyMenu();controls.unlock();menu.style.display='none';hud.style.display='block';
+}
+function closeBuyMenu(){
+  if(!buyMenuOpen)return;
+  buyMenuOpen=false;buyMenu.classList.remove('open');buyMenu.setAttribute('aria-hidden','true');
+  if(matchActive&&!matchEnded&&playerAlive)controls.lock();
+}
+document.querySelector('#buyClose').addEventListener('click',closeBuyMenu);
+document.querySelector('#buyShortcut').addEventListener('click',openBuyMenu);
+document.addEventListener('click',event=>{if(event.target.closest('button'))playSound('menu_click',.3);});
+document.querySelectorAll('.buy-tabs button').forEach(button=>button.addEventListener('click',()=>{
+  buyTab=button.dataset.tab;document.querySelectorAll('.buy-tabs button').forEach(b=>b.classList.toggle('active',b===button));selectedBuyItem=null;renderBuyMenu();
+}));
+document.querySelector('#buyPurchase').addEventListener('click',()=>{if(selectedBuyItem)purchaseItem(selectedBuyItem);});
++amount);}}
+window.rebornEconomyBombPlant=()=>applyBombReward('plant');window.rebornEconomyBombDefuse=()=>applyBombReward('defuse');
+window.rebornEconomyTeamKill=()=>{addMoney(-300);hudUpdate();notify('УБИЙСТВО СОЮЗНИКА · −$300');};
+let velocityY=0, grounded=true, lastShot=0, playerInvulnerableUntil=0;
+let playerMoveBlend=0,playerWalkPhase=0,playerStrafeLean=0;
+let playerAlive=true, spectatorMode=false, spectatorBot=null;
+const move={forward:false,back:false,left:false,right:false,shift:false,crouch:false};
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+let toastTimer=0;
+function notify(s){toast.textContent=s;clearTimeout(toastTimer);toastTimer=setTimeout(()=>toast.textContent='',1800);}
+function addKillFeed(killerName,weaponName){const feed=$('#killFeed');if(!feed)return;const row=document.createElement('div');row.className='kill-row';const killer=document.createElement('b');killer.textContent=killerName;const icon=document.createElement('span');icon.className='kill-weapon';icon.textContent=weaponName==='USP-S'?'◆':'▰';const victim=document.createElement('span');victim.textContent='БОТ';row.append(killer,icon,victim);feed.prepend(row);while(feed.children.length>5)feed.lastElementChild.remove();setTimeout(()=>{row.classList.add('fade');setTimeout(()=>row.remove(),500);},5000);}
+function hudUpdate(){
+  $('#health').textContent=Math.round(health); $('#armor').textContent=Math.round(armor); $('#kills').textContent=aimLabActive?aimLabHits:kills; $('#deaths').textContent=aimLabActive?Math.max(0,aimLabShots-aimLabHits):deaths;
+  $('#ammo').textContent=aimLabActive?'∞':weapon===3?'∞':ammo+' / '+reserve;
+  $('#weaponName').textContent=weaponDefs[weapon].name;
+  $('#timer').textContent=formatTime(matchSeconds);
+  $('#score').textContent=aimLabActive?'AIM LAB':roundsBlue+' : '+roundsRed;$('#round').textContent=aimLabActive?'ТРЕНИРОВКА': 'РАУНД '+roundNumber+' / 24';
+}
+function formatTime(s){const n=Math.max(0,Math.ceil(s));return String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0');}
+const buyItems={
+ gear:[{name:'Бронежилет',price:650,icon:'▰',action:'armor'},{name:'Бронежилет + шлем',price:1000,icon:'⬟',action:'helmet'},{name:'Аптечка',price:500,icon:'+',action:'medkit'}],
+ pistols:[{name:'USP-S',price:200,icon:'◀',action:'usp'},{name:'Glock-18',price:200,icon:'◀',action:'weapon_4'},{name:'Desert Eagle',price:700,icon:'◀',action:'weapon_5'},{name:'Боезапас',price:150,icon:'▤',action:'ammo'}],
+ smg:[{name:'UMP-45',price:1200,icon:'▰',action:'weapon_6'},{name:'MP7',price:1500,icon:'▰',action:'weapon_9'},{name:'P90',price:2350,icon:'▰',action:'weapon_10'}],
+ rifles:[{name:'AK-47',price:2700,icon:'━',action:'ak'},{name:'M4A1-S',price:2900,icon:'━',action:'weapon_7'},{name:'AWP',price:4750,icon:'━',action:'weapon_8'}],
+ grenades:[{name:'Светошумовая граната',price:200,icon:'●',disabled:true},{name:'Дымовая граната',price:300,icon:'●',disabled:true},{name:'Осколочная граната',price:300,icon:'●',disabled:true}]
+};
+const buyMenu=document.querySelector('#buyMenu'),buyGrid=document.querySelector('#buyGrid');
+let buyTab='pistols';
+const shopShapes={
+  'AK-47':'<path d="M12 30h18l7-5h35l9 5h20v7H79l-9 5H42l-8-5H12z"/><path d="M45 42l8 0 4 17-8 0zM75 26l18-3 3 4-17 4z"/>',
+  'M4A1-S':'<path d="M10 31h22l8-5h35l8 5h18v7H79l-7 5H42l-8-5H10z"/><path d="M44 42h9l3 15h-9zM83 28h19v5H83z"/>',
+  'AWP':'<path d="M7 31h25l8-5h43l8 5h13v6H88l-8 5H42l-8-5H7z"/><path d="M45 42h8l4 14h-9zM48 22h28v5H48z"/>',
+  'UMP-45':'<path d="M15 30h18l7-5h28l8 5h18v8H77l-7 5H41l-8-5H15z"/><path d="M45 42h9l3 14h-9z"/>',
+  'MP7':'<path d="M17 29h20l6-5h27l8 5h15v8H77l-7 5H43l-7-5H17z"/><path d="M47 42h8l3 13h-9z"/>',
+  'P90':'<path d="M15 26h70l8 7-8 11H25l-10-7z"/><path d="M45 43h10l4 13H48z"/>',
+  'USP-S':'<path d="M27 29h34l8 4h13v7H69l-8 4H36l-9-5z"/><path d="M40 43h12l3 16H43zM80 31h18v6H80z"/>',
+  'Glock-18':'<path d="M28 29h38l8 5h12v7H71l-8 4H37l-9-5z"/><path d="M41 43h12l3 15H44z"/>',
+  'Desert Eagle':'<path d="M24 27h48l10 7h12v8H76l-8 4H34l-10-6z"/><path d="M42 44h13l4 15H45z"/>'
+};
+let selectedBuyItem=null;
+const buyDescriptions={
+  'USP-S':'Точный стартовый пистолет с глушителем. Подходит для аккуратной стрельбы.','Боезапас':'Пополняет запас патронов для выбранного оружия.','Аптечка':'Восстанавливает здоровье, но не выше 100.',
+  'AK-47':'Мощная автоматическая винтовка. Основное оружие стороны Т.',
+  'Бронежилет':'Защита корпуса от входящего урона.',
+  'Бронежилет + шлем':'Полный комплект защиты головы и корпуса.',
+  'Glock-18':'Стартовый пистолет стороны Т.',
+  'M4A1-S':'Винтовка стороны КТ с глушителем.',
+  'Desert Eagle':'Тяжёлый пистолет с высоким уроном.',
+  'AWP':'Снайперская винтовка для дальних дистанций.'
+};
+function updateBuyPreview(item){
+  selectedBuyItem=item;
+  const shape=shopShapes[item?.name]||'<circle cx="60" cy="36" r="13"/>';
+  $('#buyPreviewSvg').innerHTML='<svg viewBox="0 0 120 70" role="img" aria-label="Изображение '+(item?.name||'предмета')+'"><g fill="currentColor" stroke="#101719" stroke-width="1.5" stroke-linejoin="round">'+shape+'</g></svg>';
+  $('#buyPreviewName').textContent=item?.name||'ВЫБЕРИ ПРЕДМЕТ';
+  $('#buyPreviewCategory').textContent=buyTab==='gear'?'СНАРЯЖЕНИЕ':buyTab==='pistols'?'ПИСТОЛЕТ':buyTab==='rifles'?'ВИНТОВКА':buyTab==='smg'?'ПИСТОЛЕТ-ПУЛЕМЁТ':'ГРАНАТА';
+  $('#buyPreviewType').textContent=item?.disabled?'СКОРО В ИГРЕ':item?.action?'ДОСТУПНО ДЛЯ ПОКУПКИ':'ПРЕДМЕТ';
+  $('#buyPreviewDesc').textContent=buyDescriptions[item?.name]||'Предмет экипировки для матча.';
+  $('#buyPreviewPrice').textContent='$'+(item?.price??0);
+  const stats={
+    'AK-47':['34','30 / 90','ДАЛЬНЯЯ'],'USP-S':['42','12 / 36','СРЕДНЯЯ'],
+    'Glock-18':['25','20 / 120','СРЕДНЯЯ'],'Desert Eagle':['62','7 / 35','ДАЛЬНЯЯ'],
+    'UMP-45':['29','25 / 100','СРЕДНЯЯ'],'MP7':['27','30 / 120','СРЕДНЯЯ'],
+    'P90':['24','50 / 100','СРЕДНЯЯ'],'M4A1-S':['31','25 / 75','ДАЛЬНЯЯ'],
+    'AWP':['90','5 / 30','ДАЛЬНЯЯ'],'Боезапас':['—','ПОПОЛНЕНИЕ','—'],'Аптечка':['+50','—','—']
+  };
+  const stat=stats[item?.name]||['—','—','—'];
+  $('#buyStatDamage').textContent=stat[0];$('#buyStatAmmo').textContent=stat[1];$('#buyStatRange').textContent=stat[2];
+  const purchase=$('#buyPurchase');
+  const activeDef=weaponDefs[weapon];
+  const alreadyFull=(item?.action==='ammo'&&!!ammoPools[weapon]&&!!activeDef&&ammoPools[weapon].reserve>=activeDef.reserve)||(item?.action==='medkit'&&health>=100);
+  purchase.disabled=!item||!!item.disabled||!item.action||money<item.price||buySeconds<=0||alreadyFull;
+  purchase.innerHTML=purchase.disabled?'НЕДОСТУПНО <span>—</span>':'КУПИТЬ <span>↗</span>';
+  document.querySelectorAll('.buy-card').forEach(card=>card.classList.toggle('selected',Number(card.dataset.index)===((buyItems[buyTab]||[]).indexOf(item))));
+}
+function renderBuyMenu(){
+  $('#buyMoney').textContent='$'+money;
+  $('#buyTimer').textContent=formatTime(buySeconds);
+  $('#buyTeamLabel').textContent='СТОРОНА · '+(playerTeam==='blue'?'КТ':'Т');
+  buyGrid.innerHTML='';
+  const items=buyItems[buyTab]||[];
+  items.forEach((item,index)=>{
+    const card=document.createElement('button');
+    const unaffordable=money<item.price;
+    card.className='buy-card';
+    card.dataset.index=String(index);
+    card.disabled=false;
+    card.classList.toggle('coming-soon',!!item.disabled);
+    card.classList.toggle('unaffordable',!item.disabled&&unaffordable);
+    card.setAttribute('aria-label',item.name+' — $'+item.price);
+    const shape=shopShapes[item.name]||'<circle cx="60" cy="36" r="13"/>';
+    card.innerHTML='<span class="slot">'+String(index+1).padStart(2,'0')+'</span><span class="item-name"></span><span class="shop-preview"><svg viewBox="0 0 120 70" role="img" aria-label="Миниатюра"><g fill="currentColor" stroke="#111820" stroke-width="1.5" stroke-linejoin="round">'+shape+'</g></svg></span><span class="price"></span>';
+    card.querySelector('.item-name').textContent=item.name;
+    card.querySelector('.price').textContent='$'+item.price+(unaffordable?' · НЕ ХВАТАЕТ':'');
+    card.addEventListener('click',()=>updateBuyPreview(item));
+    buyGrid.appendChild(card);
+  });
+  const current=items.includes(selectedBuyItem)?selectedBuyItem:(items.find(item=>!item.disabled&&item.action)||items[0]);
+  updateBuyPreview(current||null);
+}
+function saveActiveWeaponAmmo(){
+  if(weapon===3)return;
+  if(!ammoPools[weapon])ammoPools[weapon]={ammo:ammo,reserve:reserve};
+  ammoPools[weapon].ammo=ammo;
+  ammoPools[weapon].reserve=reserve;
+}
+function syncWeaponModels(){
+  akModel.visible=weapon===1;
+  uspModel.visible=weapon===2;
+  for(const [id,model] of Object.entries(extraWeaponModels))model.visible=weapon===Number(id);
+  gun.visible=playerAlive&&weapon!==3;
+  arms.visible=playerAlive;
+  knife.visible=playerAlive&&weapon===3;
+}
+function setWeapon(n){
+  n=Number(n);
+  if(!weaponDefs[n])return;
+  // Switching slots never removes a purchased weapon or grants ownership.
+  if(!aimLabActive&&n!==3&&!ownedWeapons.has(n)){
+    notify('СНАЧАЛА КУПИ ОРУЖИЕ В МАГАЗИНЕ · B');
+    return;
+  }
+  if(weapon!==n&&matchActive)playSound(n===2?'draw_usp':'weapon_switch',.45);
+  saveActiveWeaponAmmo();
+  weapon=n;reloading=false;reloadToken++;if(n!==8)setAwpScope(false);
+  if(n!==3){
+    const def=weaponDefs[n];
+    if(!ammoPools[n])ammoPools[n]={ammo:def.mag,reserve:def.reserve};
+    ammo=ammoPools[n].ammo;
+    reserve=ammoPools[n].reserve;
+  }else{
+    ammo=0;reserve=0;
+  }
+  syncWeaponModels();
+  if(!aimLabActive)window.fableOnlineSend?.({type:'action',action:'weapon',weapon:n});
+  hudUpdate();
+}
+function reload(){
+  const def=weaponDefs[weapon];
+  if(weapon===3||reloading||ammo>=def.mag||reserve<=0||!matchActive)return;
+  reloading=true;const token=++reloadToken;window.fableOnlineSend?.({type:'action',action:'reload',weapon});notify('ПЕРЕЗАРЯДКА');
+  const reloadSounds={1:'reload_ak',4:'reload_glock',5:'reload_deagle',6:'reload_ump45',7:'reload_m4a1s',10:'reload_p90'};
+  const reloadSound=reloadSounds[weapon];
+  if(reloadSound)playSound(reloadSound,.75);
+  setTimeout(()=>{
+    if(token!==reloadToken)return;
+    const count=Math.min(def.mag-ammo,reserve);ammo+=count;reserve-=count;saveActiveWeaponAmmo();reloading=false;hudUpdate();
+  },def.reload);
+}
+function collides(x,z,r=.38){
+  const mapScale=selectedMap==='sandstone'?.78:1;
+  const boundX=selectedMap==='urban'?47.2:38.2*mapScale,boundZ=selectedMap==='urban'?47.2:37.2*mapScale;
+  const minX=-boundX,maxX=boundX,minZ=-boundZ,maxZ=boundZ;
+  if(x<minX+r||x>maxX-r||z<minZ+r||z>maxZ-r)return true;
+  return solids.some(s=>x+r>s.minX&&x-r<s.maxX&&z+r>s.minZ&&z-r<s.maxZ);
+}
+function findBotPath(sx,sz,tx,tz){
+  const cell=1.6,min=-48,count=60,total=count*count;
+  const index=(x,z)=>z*count+x;
+  const coord=(v)=>min+(v+.5)*cell;
+  const sxg=Math.max(0,Math.min(count-1,Math.floor((sx-min)/cell)));
+  const szg=Math.max(0,Math.min(count-1,Math.floor((sz-min)/cell)));
+  const start=index(sxg,szg),parent=new Int32Array(total);parent.fill(-2);
+  const queue=new Int32Array(total);let head=0,tail=0,goal=-1;
+  queue[tail++]=start;parent[start]=-1;
+  const dirs=[[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[1,-1],[-1,1],[1,1]];
+  while(head<tail){
+    const cur=queue[head++],cx=cur%count,cz=Math.floor(cur/count),wx=coord(cx),wz=coord(cz);
+    if(Math.hypot(wx-tx,wz-tz)<=2.35){goal=cur;break;}
+    for(const [ox,oz] of dirs){
+      const nx=cx+ox,nz=cz+oz;if(nx<0||nz<0||nx>=count||nz>=count)continue;
+      const ni=index(nx,nz);if(parent[ni]!==-2)continue;
+      const px=coord(nx),pz=coord(nz);
+      if(collides(px,pz,.43))continue;
+      if(ox&&oz&&(collides(coord(cx+ox),wz,.43)||collides(wx,coord(cz+oz),.43)))continue;
+      parent[ni]=cur;queue[tail++]=ni;
+    }
+  }
+  if(goal<0)return [];
+  const route=[];for(let at=goal;at!==start&&at>=0;at=parent[at])route.push({x:coord(at%count),z:coord(Math.floor(at/count))});
+  route.reverse();return route;
+}
+function respawnPlayer(){
+  const occupied=bots.filter(b=>b.alive&&b.team===playerTeam).map(b=>({x:b.root.position.x,z:b.root.position.z}));
+  const p=chooseSpawn(playerTeam,null,occupied);camera.position.set(p[0],playerSpawnY(p[0],p[1]),p[1]);velocityY=0;grounded=true;health=100;armor=0;
+  playerInvulnerableUntil=performance.now()+2200;hudUpdate();notify('ВОЗРОЖДЕНИЕ');
+}
+function damagePlayer(amount,killerId=null){
+  if(!playerAlive||performance.now()<playerInvulnerableUntil||!matchActive)return;
+  playSound('player_hit',.65);
+  const absorbed=Math.min(armor,amount*.65);
+  armor=Math.round(Math.max(0,armor-absorbed));
+  health=Math.round(Math.max(0,health-(amount-absorbed)));hudUpdate();
+  if(health===0){
+    deaths++;playerAlive=false;spectatorMode=true;
+    playSound('player_death',.55);
+    gun.visible=false;arms.visible=false;knife.visible=false;
+    spectatorBot=bots.find(b=>b.alive&&b.team===playerTeam)||null;
+    notify('ВЫ УБИТЫ — РЕЖИМ НАБЛЮДАТЕЛЯ');
+    window.fableOnlineSend?.({type:'death',killerId});
+    hudUpdate();
+  }
+}
+function killBot(bot){
+  if(!bot.alive)return;bot.alive=false;scene.remove(bot.root);kills++;money+=300;hudUpdate();
+  notify('УБИЙСТВО · +$300');
+  addKillFeed('ВЫ',weaponDefs[weapon]?.name||'AK-47');
+  notify('ПРОТИВНИК УСТРАНЁН');
+  bot.nextRespawn=Infinity;
+}
+function clearShot(from,to){
+  // Проверяем отрезок выстрела по реальным мировым границам всех твёрдых
+  // объектов карты. Box3 учитывает масштаб mapRoot и не зависит от Raycaster.
+  const delta=new THREE.Vector3().subVectors(to,from);
+  const distance=delta.length();
+  if(distance<0.05)return true;
+  const ray=new THREE.Ray(from,delta.multiplyScalar(1/distance));
+  const box=new THREE.Box3();
+  const hitPoint=new THREE.Vector3();
+  for(const solid of solids){
+    const mesh=solid.mesh;
+    mesh.updateWorldMatrix(true,false);
+    box.setFromObject(mesh);
+    if(!box.isEmpty()&&ray.intersectBox(box,hitPoint)){
+      const hitDistance=from.distanceTo(hitPoint);
+      // Не считаем касание самой цели/последних сантиметров препятствием.
+      if(hitDistance>0.08&&hitDistance<distance-0.18)return false;
+    }
+  }
+  return true;
+}
+function shoot(){
+  if((!controls.isLocked&&!touchControlsActive)||!matchActive||matchEnded||!playerAlive||roundFreezeSeconds>0)return;
+  if(aimLabActive){aimLabShoot();return;}
+  const now=performance.now(),def=weaponDefs[weapon];
+  if(now-lastShot<def.delay||reloading)return;
+  lastShot=now;
+  window.fableOnlineSend?.({type:'action',action:'fire'});
+  if(weapon!==3){
+    const rifle=[1,6,7,9,10].includes(weapon),sniper=weapon===8,heavy=weapon===5;
+    recoilKick=Math.min(recoilKick+(sniper?.11:rifle?.075:heavy?.085:.035),.30);
+    recoilSide+=(Math.random()-.5)*(rifle?.035:heavy?.028:.014);
+    recoilRoll+=(Math.random()-.5)*.018;
+    cameraRecoil=Math.min(cameraRecoil+(sniper?.028:rifle?.014:heavy?.018:.006),.16);
+    shotBloom=Math.min(shotBloom+(sniper?.0004:rifle?.0032:heavy?.004:.0012),.025);
+  }
+  if(weapon===3){
+    playSound('knife_swing',.65);
+    const candidates=bots.filter(b=>b.alive&&b.team===enemyTeam);
+    const target=candidates.map(b=>({b,d:camera.position.distanceTo(b.root.position)})).filter(o=>o.d<2.7).sort((a,b)=>a.d-b.d)[0];
+    if(target){target.b.hp=Math.max(0,target.b.hp-GAME_DAMAGE);if(target.b.hp<=0)killBot(target.b);else notify('ПОПАДАНИЕ');}else notify('СЛИШКОМ ДАЛЕКО');
+    knife.rotation.x=-.8;setTimeout(()=>knife.rotation.x=0,130);return;
+  }
+  if(ammo<=0){notify('НЕТ ПАТРОНОВ — НАЖМИ R');return;}
+  const shotSounds={1:'gunshot_ak',2:'gunshot_usp',4:'gunshot_glock',5:'gunshot_deagle',6:'gunshot_ump45',7:'gunshot_m4a1s',10:'gunshot_p90'};
+  const shotSound=shotSounds[weapon];
+  if(shotSound)playSound(shotSound,.72);
+  ammo--;saveActiveWeaponAmmo();hudUpdate();
+  const airbornePenalty=grounded?0:0.03;
+  const spread=def.spread+shotBloom+airbornePenalty;
+  // Randomized shot dispersion grows during sustained fire and settles after a pause.
+  raycaster.setFromCamera(new THREE.Vector2((Math.random()-.5)*spread,(Math.random()-.5)*spread),camera);
+  raycaster.far=140;
+  const parts=[];for(const b of bots)if(b.alive)b.root.traverse(o=>{if(o.isMesh)parts.push(o);});
+  const remoteParts=[];for(const remote of remotePlayers.values())remote.root.traverse(o=>{if(o.isMesh)remoteParts.push(o);});
+  const hits=raycaster.intersectObjects([...parts,...remoteParts,...solids.map(s=>s.mesh)],false);
+  const tracerStart=raycaster.ray.origin.clone();
+  const tracerEnd=hits.length?hits[0].point.clone():tracerStart.clone().add(raycaster.ray.direction.clone().multiplyScalar(140));
+  spawnTracer(tracerStart,tracerEnd,0xffd36a);
+  if(hits.length){
+    const hit=hits[0];
+    const remoteTarget=hit.object.userData.playerId;
+    if(remoteTarget&&remoteTarget!==window.fableOnlinePlayerId){
+      const zone=hit.object===remotePlayers.get(remoteTarget)?.root.children[1]?'head':'body';
+      const damage=weapon===8?100:Math.max(1,Math.round(GAME_DAMAGE*(zone==='head'?2:1)));
+      window.fableOnlineSend?.({type:'action',action:'hit',targetId:remoteTarget,damage,weapon,zone});
+      notify('ПОПАДАНИЕ ПО ИГРОКУ');
+    }
+    const bot=bots.find(b=>b.alive&&b.root.getObjectById(hit.object.id));
+    if(bot){
+      if(bot.team===playerTeam){}
+      else {
+        const zone=hit.object.userData.hitZone||'body';
+        if(zone==='head')playSound('headshot',.32);
+        const zoneMultiplier=zone==='head'?3:zone==='legs'?.75:1;
+        // Все виды оружия используют одинаковый базовый урон; зона попадания даёт общий множитель.
+        const dealt=weapon===8?100:Math.max(1,Math.round(GAME_DAMAGE*zoneMultiplier));
+        bot.hp=Math.max(0,bot.hp-dealt);
+        if(bot.hp<=0)killBot(bot);
+      }
+    }
+  }
+  // Recoil moves the weapon model only; camera orientation remains controlled by mouse input.
+}
+async function startMatch(){
+  if((selectedMap==='custom'||selectedMap==='dust2')){
+    try{notify(selectedMap==='dust2'?'ЗАГРУЗКА CS DUST 2…':'ЗАГРУЗКА ПОЛЬЗОВАТЕЛЬСКОЙ КАРТЫ…');await loadCustomMap();}
+    catch(error){console.error(error);notify('ОШИБКА КАРТЫ: '+error.message);throw error;}
+  }
+  setLoop('menu_music',false);
+  aimLabActive=selectedMap==='aimlab';aimLabShots=0;aimLabHits=0;aimLabLastShot=0;aimLabWeaponIndex=0;
+  kills=0;deaths=0;health=100;armor=0;money=800;buySeconds=aimLabActive?0:15;roundFreezeSeconds=aimLabActive?0:6;hasHelmet=false;resetRoundAmmo(true);setWeapon(aimLabActive?1:2);playerAlive=true;spectatorMode=false;spectatorBot=null;gun.visible=!aimLabActive&&weapon!==3;arms.visible=!aimLabActive;knife.visible=!aimLabActive&&weapon===3;matchSeconds=aimLabActive?3600:100;matchEnded=false;matchActive=true;roundNumber=1;roundsBlue=0;roundsRed=0;
+  camera.rotation.order='YXZ';camera.rotation.set(0,0,0,'YXZ');recoilKick=0;recoilSide=0;recoilRoll=0;cameraRecoil=0;appliedCameraRecoil=0;shotBloom=0;
+  const p=assignRoundSpawns();camera.position.set(p[0],1.7,p[1]);hudUpdate();playSound('round_start',.8);
+  if(aimLabActive){createAimLabPanel();for(const t of aimLabTargets)resetAimLabTarget(t);notify('AIM LAB · ПОПАДАЙ ПО СВЕТЯЩИМСЯ СФЕРАМ');}else{clearAimLabPanel();notify('ЗАКУПКА · СТАРТ ЧЕРЕЗ 6 СЕКУНД');}
+  menu.style.display='none';hud.style.display='block';enterGameplay();
+}
+window.rebornStartMatch=startMatch;
+function onlineApplyRoundEnd(data){
+  if(!isOnlineMatch||!matchActive)return;
+  matchActive=false;onlineTimeoutSent=false;roundsBlue=Number(data.score?.CT)||0;roundsRed=Number(data.score?.T)||0;
+  hudUpdate();playSound('round_lose',.65);notify(data.winner?(data.winner===(playerTeam==='blue'?'CT':'T')?'РАУНД ЗА ВАМИ':'РАУНД ЗА ПРОТИВНИКОМ'):'НИЧЬЯ В РАУНДЕ');
+  if(roundsBlue>=13||roundsRed>=13){endMatch(playerTeam==='blue'?roundsBlue>roundsRed:roundsRed>roundsBlue);return;}
+  if(window.fableOnlineIsHost)setTimeout(()=>window.fableOnlineSend?.({type:'next_round'}),2300);
+}
+function onlineApplyRoundStart(data){
+  if(!isOnlineMatch)return;
+  roundNumber=Number(data.round)||roundNumber+1;roundsBlue=Number(data.score?.CT)||0;roundsRed=Number(data.score?.T)||0;
+  health=100;armor=0;buySeconds=15;roundFreezeSeconds=6;matchSeconds=100;playerAlive=true;spectatorMode=false;spectatorBot=null;onlineTimeoutSent=false;
+  resetRoundAmmo();setWeapon(weapon);gun.visible=weapon!==3;arms.visible=true;knife.visible=weapon===3;
+  const p=assignRoundSpawns();camera.position.set(p[0],1.7,p[1]);playerInvulnerableUntil=performance.now()+1800;matchActive=true;matchEnded=false;hudUpdate();enterGameplay();notify('РАУНД '+roundNumber+' · ЗАКУПКА');
+}
+window.rebornOnlineRoundEnd=onlineApplyRoundEnd;window.rebornOnlineRoundStart=onlineApplyRoundStart;
+function endRound(won){
+  if(isOnlineMatch||!matchActive||matchEnded)return;matchActive=false;
+  if(won){if(playerTeam==='blue')roundsBlue++;else roundsRed++;}else{if(playerTeam==='blue')roundsRed++;else roundsBlue++;}
+  const roundReward=won?2300:1400;money+=roundReward;
+  hudUpdate();playSound(won?'round_win':'round_lose',.8);notify((won?'РАУНД ЗА ВАМИ':'РАУНД ЗА ПРОТИВНИКОМ')+' · +$'+roundReward);
+  if(roundsBlue>=13||roundsRed>=13){endMatch(playerTeam==='blue'?roundsBlue>roundsRed:roundsRed>roundsBlue);return;}
+  roundNumber++;setTimeout(()=>{if(matchEnded)return;health=100;armor=0;buySeconds=15;roundFreezeSeconds=6;resetRoundAmmo();setWeapon(weapon);playerAlive=true;spectatorMode=false;spectatorBot=null;gun.visible=weapon!==3;arms.visible=true;knife.visible=weapon===3;kills=0;matchSeconds=100;const p=assignRoundSpawns();camera.position.set(p[0],1.7,p[1]);playerInvulnerableUntil=performance.now()+1800;matchActive=true;hudUpdate();enterGameplay();notify('ЗАКУПКА · СТАРТ ЧЕРЕЗ 6 СЕКУНД');},2200);
+}
+function endMatch(won){
+  if(matchEnded)return;matchEnded=true;matchActive=false;clearAimLabPanel();playSound(won?'round_win':'round_lose',.9);notify(won?'ПОБЕДА В МАТЧЕ':'ПОРАЖЕНИЕ');
+  setTimeout(()=>{controls.unlock();setLoop('menu_music',true,.35);menu.style.display='grid';$('#menuTitle').textContent=won?'ПОБЕДА':'МАТЧ ОКОНЧЕН';$('#menuText').textContent='Результат: '+kills+' фрагов · '+deaths+' смертей. Нажми, чтобы сыграть ещё раз.';},1200);
+}
+function openExitConfirm(){
+  if(!matchActive||matchEnded||exitConfirmOpen)return;
+  exitConfirmOpen=true;pauseMenuOpen=true;mouseFireHeld=false;touchFireHeld=false;
+  move.forward=move.back=move.left=move.right=move.shift=move.crouch=false;
+  const dialog=$('#exitConfirm');dialog.classList.add('visible');dialog.setAttribute('aria-hidden','false');
+  if(controls.isLocked)controls.unlock();
+}
+function closeExitConfirm(){
+  if(!exitConfirmOpen)return;
+  exitConfirmOpen=false;pauseMenuOpen=false;
+  const dialog=$('#exitConfirm');dialog.classList.remove('visible');dialog.setAttribute('aria-hidden','true');
+  if(matchActive&&!matchEnded&&playerAlive)enterGameplay();
+}
+function confirmExitMatch(){
+  exitConfirmOpen=false;pauseMenuOpen=false;matchActive=false;matchEnded=true;clearAimLabPanel();buyMenuOpen=false;
+  $('#exitConfirm').classList.remove('visible');$('#exitConfirm').setAttribute('aria-hidden','true');
+  $('#buyMenu').classList.remove('open');$('#buyMenu').setAttribute('aria-hidden','true');
+  controls.unlock();setLoop('menu_music',true,.35);hud.style.display='none';menu.style.display='grid';
+  $('#menuTitle').innerHTML='МАТЧ <em>ЗАВЕРШЁН</em>';
+  $('#menuText').textContent='Ты покинул матч. Нажми «Играть», чтобы начать новый.';
+  
+}
+$('#exitContinue').addEventListener('click',closeExitConfirm);
+$('#exitLeave').addEventListener('click',confirmExitMatch);
+$('#pauseSettings').addEventListener('click',()=>{
+  const modal=$('#settingsModal');
+  modal.classList.add('visible');modal.setAttribute('aria-hidden','false');
+});
+
+controls.addEventListener('lock',()=>{setLoop('menu_music',false);menu.style.display='none';hud.style.display='block';});
+controls.addEventListener('unlock',()=>{setLoop('footsteps',false);if(buyMenuOpen||exitConfirmOpen)return;if(!matchEnded&&!matchActive){leaveGameplayTouchUI();setLoop('menu_music',true,.35);menu.style.display='grid';hud.style.display='none';}});
+addEventListener('keydown',e=>{
+  if(e.code==='F6'){if(!e.repeat)toggleSpawnEditor();return;}
+  if(spawnEditorActive)return;
+  if(e.code==='KeyW')move.forward=true;if(e.code==='KeyS')move.back=true;
+  if(e.code==='KeyA')move.left=true;if(e.code==='KeyD')move.right=true;
+  if(e.code==='ShiftLeft'||e.code==='ShiftRight')move.shift=true;
+  if(e.code==='KeyC')move.crouch=true;
+  if(e.code==='Space'&&grounded&&controls.isLocked&&roundFreezeSeconds<=0){playSound('jump',.55);velocityY=6.2;grounded=false;}
+  if(e.code==='KeyB'){if(buyMenuOpen)closeBuyMenu();else openBuyMenu();return;}
+  if(e.code==='Escape'&&buyMenuOpen){e.preventDefault();closeBuyMenu();return;}
+  if(e.code==='Escape'&&matchActive&&!matchEnded){e.preventDefault();e.stopImmediatePropagation();openExitConfirm();return;}
+  if(e.code==='KeyR')reload();
+  if(e.code==='KeyF'&&controls.isLocked&&matchActive&&playerAlive&&!buyMenuOpen&&inspectTimer<=0)inspectTimer=1.15;
+  if(e.code==='Digit1')setWeapon(1);
+  if(e.code==='Digit2')setWeapon(2);if(e.code==='Digit3')setWeapon(3);
+  if(e.code==='Digit4')setWeapon(4);if(e.code==='Digit5')setWeapon(5);
+  if(e.code==='Digit6')setWeapon(6);if(e.code==='Digit7')setWeapon(7);if(e.code==='Digit8')setWeapon(8);
+  if(e.code==='Digit9')setWeapon(9);if(e.code==='Digit0')setWeapon(10);
+});
+addEventListener('keyup',e=>{
+  if(e.code==='KeyW')move.forward=false;if(e.code==='KeyS')move.back=false;
+  if(e.code==='KeyA')move.left=false;if(e.code==='KeyD')move.right=false;
+  if(e.code==='ShiftLeft'||e.code==='ShiftRight')move.shift=false;
+  if(e.code==='KeyC')move.crouch=false;
+});
+addEventListener('mousedown',e=>{
+  if(e.button===2){if(weapon===8)setAwpScope(true);return;}
+  if(e.button!==0)return;
+  mouseFireHeld=true;
+  shoot();
+});
+addEventListener('mouseup',e=>{if(e.button===0)mouseFireHeld=false;if(e.button===2)setAwpScope(false);});
+addEventListener('blur',()=>{mouseFireHeld=false;});
+document.addEventListener('pointerlockchange',()=>{if(!controls.isLocked)mouseFireHeld=false;});
+function updateBots(dt,now){
+  if(roundFreezeSeconds>0)return;
+  const living=bots.filter(b=>b.alive);
+  // Solid body separation: resolve overlap several times before AI movement.
+  const bodyGap=1.02;
+  for(let pass=0;pass<3;pass++){
+    for(let i=0;i<living.length;i++)for(let j=i+1;j<living.length;j++){
+      const a=living[i].root.position,b=living[j].root.position;
+      let dx=b.x-a.x,dz=b.z-a.z,d=Math.hypot(dx,dz);
+      if(d>=bodyGap)continue;
+      if(d<.001){dx=(i%2?1:-1);dz=(j%2?1:-1);d=Math.hypot(dx,dz);}
+      const overlap=bodyGap-d,ux=dx/d,uz=dz/d;
+      const ax=a.x-ux*overlap*.5,az=a.z-uz*overlap*.5;
+      const bx=b.x+ux*overlap*.5,bz=b.z+uz*overlap*.5;
+      const canA=!collides(ax,az,.42),canB=!collides(bx,bz,.42);
+      if(canA&&canB){a.x=ax;a.z=az;b.x=bx;b.z=bz;}
+      else if(canA){a.x-=ux*overlap;a.z-=uz*overlap;}
+      else if(canB){b.x+=ux*overlap;b.z+=uz*overlap;}
+    }
+  }
+  for(const bot of bots){
+    if(!bot.alive)continue;
+    const pos=bot.root.position;
+    let target=null,dist=Infinity;
+    if(bot.team!==playerTeam){
+      if(playerAlive){
+        target={position:camera.position,isPlayer:true};
+        dist=Math.hypot(camera.position.x-pos.x,camera.position.z-pos.z);
+      }
+      for(const ally of living){
+        if(!ally.alive||ally.team!==playerTeam)continue;
+        const d=Math.hypot(ally.root.position.x-pos.x,ally.root.position.z-pos.z);
+        if(d<dist){dist=d;target={position:ally.root.position,bot:ally};}
+      }
+    }else{
+      // CT teammates hunt only red-team bots; never treat the player as an enemy or follow target.
+      for(const enemy of living){
+        if(enemy===bot||!enemy.alive||enemy.team===bot.team)continue;
+        const d=Math.hypot(enemy.root.position.x-pos.x,enemy.root.position.z-pos.z);
+        if(d<dist){dist=d;target={position:enemy.root.position,bot:enemy};}
+      }
+    }
+    // Цель каждый кадр выбирается по ближайшему противнику; фиксированных маршрутных точек нет.
+    bot.phase+=dt*7;
+    const combatRange=40;
+    const movingBot=dist>combatRange;
+    if(bot.mixer){bot.mixer.update(dt);setTeamCharacterAnimation(bot,movingBot?'run':'idle');}
+    const stride=movingBot?Math.sin(bot.phase)*.52:0;
+    bot.legs[0].rotation.x=stride;bot.legs[1].rotation.x=-stride;
+    bot.feet[0].rotation.x=-stride*.42;bot.feet[1].rotation.x=stride*.42;
+    bot.arms[0].rotation.x=-stride*.48;bot.arms[1].rotation.x=stride*.48;
+    bot.torso.position.y=1.28+(movingBot?Math.abs(Math.sin(bot.phase*2))*.035:0);
+    bot.chest.position.y=1.42+(movingBot?Math.abs(Math.sin(bot.phase*2))*.035:0);
+    bot.head.position.y=1.88+(movingBot?Math.abs(Math.sin(bot.phase*2))*.035:0);
+    if(!target)continue;
+    const dx=target.position.x-pos.x,dz=target.position.z-pos.z,d=Math.hypot(dx,dz);
+    // Rebuild a compact grid route when needed; target motion alone does not force a full search every frame.
+    if(now>bot.pathAt||!bot.path.length||!bot.pathTarget||Math.hypot(target.position.x-bot.pathTarget.x,target.position.z-bot.pathTarget.z)>2.2){
+      bot.path=findBotPath(pos.x,pos.z,target.position.x,target.position.z);
+      bot.pathTarget={x:target.position.x,z:target.position.z};bot.pathCursor=0;bot.pathAt=now+620+(bot.index%4)*75;
+    }
+    while(bot.pathCursor<bot.path.length&&Math.hypot(bot.path[bot.pathCursor].x-pos.x,bot.path[bot.pathCursor].z-pos.z)<1.05)bot.pathCursor++;
+    const waypoint=bot.path[bot.pathCursor]||target.position;
+    const moveDx=waypoint.x-pos.x,moveDz=waypoint.z-pos.z;
+    bot.root.rotation.y=Math.atan2(dx,dz);
+    const muzzle=pos.clone().add(new THREE.Vector3(Math.sin(bot.root.rotation.y)*.48,1.55,Math.cos(bot.root.rotation.y)*.48));
+    const aim=target.position.clone?target.position.clone():new THREE.Vector3(target.position.x,1.25,target.position.z);
+    aim.y=target.isPlayer?camera.position.y:1.25;
+    const hasSight=clearShot(muzzle,aim);
+    if(d>combatRange||!hasSight){
+      const waypointDistance=Math.hypot(moveDx,moveDz);
+      const step=Math.min(4.6*dt,Math.max(.12,waypointDistance-.48));
+      const baseAngle=Math.atan2(moveDx,moveDz);
+      if(now>(bot.nextThink||0)){
+        bot.nextThink=now+850+Math.random()*900;
+        bot.pathBias=Math.random()<.5?-1:1;
+      }
+      // Бот сам выбирает направление обхода: проверяет несколько углов,
+      // избегает стен и союзников, но продолжает двигаться к выбранному врагу.
+      const bias=bot.pathBias||1;
+      const offsets=[0,bias*.42,-bias*.42,bias*.88,-bias*.88,bias*1.35,-bias*1.35,bias*2.05,-bias*2.05,bias*2.7,-bias*2.7,Math.PI];
+      let best=null,bestScore=Infinity;
+      for(const offset of offsets){
+        const angle=baseAngle+offset;
+        const vx=Math.sin(angle),vz=Math.cos(angle);
+        const nx=pos.x+vx*step,nz=pos.z+vz*step;
+        if(collides(nx,nz,.38))continue;
+        let crowdPenalty=0,blocked=false;
+        for(const other of living){
+          if(other===bot||!other.alive)continue;
+          const od=Math.hypot(nx-other.root.position.x,nz-other.root.position.z);
+          const current=Math.hypot(pos.x-other.root.position.x,pos.z-other.root.position.z);
+          if(od<1.02&&(current>=1.02||od<current-.005)){blocked=true;break;}
+          if(od<1.35)crowdPenalty+=(1.35-od)*1.8;
+        }
+        if(blocked)continue;
+        const remaining=Math.hypot(waypoint.x-nx,waypoint.z-nz);
+        const score=remaining+Math.abs(offset)*.38+crowdPenalty+Math.random()*.035;
+        if(score<bestScore){bestScore=score;best=[nx,nz];}
+      }
+      if(best){pos.x=best[0];pos.z=best[1];}
+      else{
+        bot.path=[];bot.pathAt=0;bot.pathBias=-(bot.pathBias||1);
+        const angle=baseAngle+(bot.pathBias||1)*Math.PI/2;
+        const nx=pos.x+Math.sin(angle)*step,nz=pos.z+Math.cos(angle)*step;
+        const teammateClear=living.every(other=>other===bot||!other.alive||Math.hypot(nx-other.root.position.x,nz-other.root.position.z)>=1.02);
+        if(!collides(nx,nz,.42)&&teammateClear)pos.set(nx,0,nz);
+      }
+      const moved=Math.hypot(pos.x-bot.lastX,pos.z-bot.lastZ);
+      if(moved<.025)bot.stuckTime=(bot.stuckTime||0)+dt;else bot.stuckTime=0;
+      bot.lastX=pos.x;bot.lastZ=pos.z;
+      if(bot.stuckTime>.72){bot.path=[];bot.pathAt=0;bot.pathCursor=0;bot.pathBias=-(bot.pathBias||1);bot.stuckTime=0;bot.nextThink=0;}
+    }else if(hasSight&&now>bot.nextShot){
+      bot.nextShot=now+(bot.team==='blue'?520:560)+Math.random()*260;
+      const hitChance=Math.max(.24,Math.min(.72,.76-d*.012));
+      const hit=Math.random()<hitChance;
+      const missSpread=hit?0:Math.max(.7,d*.075);
+      const tracerEnd=aim.clone();
+      if(!hit){
+        tracerEnd.x+=(Math.random()-.5)*missSpread*2;
+        tracerEnd.y+=(Math.random()-.5)*missSpread*.65;
+        tracerEnd.z+=(Math.random()-.5)*missSpread*2;
+      }
+      spawnTracer(muzzle,tracerEnd,bot.team==='blue'?0x62c8ff:0xff694f);
+      playSound('gunshot_ak',.22);
+      if(hit&&target.isPlayer&&bot.team===enemyTeam)damagePlayer(GAME_DAMAGE);
+      else if(hit&&target.bot&&target.bot.alive){
+        target.bot.hp=Math.max(0,target.bot.hp-GAME_DAMAGE);
+        if(target.bot.hp<=0){
+          target.bot.alive=false;scene.remove(target.bot.root);target.bot.nextRespawn=Infinity;
+          addKillFeed(bot.team==='blue'?'СОЮЗНИК':'ПРОТИВНИК',bot.weaponName);
+        }
+      }
+    }
+  }
+  // A dead player spectates a surviving CT teammate until the round is decided.
+  if(spectatorMode){
+    if(!spectatorBot||!spectatorBot.alive)spectatorBot=bots.find(b=>b.alive&&b.team===playerTeam)||null;
+    if(spectatorBot){
+      const p=spectatorBot.root.position, a=spectatorBot.root.rotation.y;
+      camera.position.set(p.x-Math.sin(a)*3.2,2.25,p.z-Math.cos(a)*3.2);
+      camera.lookAt(p.x,1.35,p.z);
+    }
+  }
+  const alliesAlive=bots.some(b=>b.alive&&b.team===playerTeam);
+  const enemiesAlive=bots.some(b=>b.alive&&b.team===enemyTeam);
+  if(!enemiesAlive)endRound(true);
+  else if(!alliesAlive&&!playerAlive)endRound(false);
+}
+let previous=performance.now(),hudClock=0;
+function animate(now){
+  requestAnimationFrame(animate);
+  const dt=Math.min((now-previous)/1000,.04);previous=now;
+  if(pauseMenuOpen){renderer.render(scene,camera);return;}
+  updateOnlinePlayers(dt,now);
+  onlineStateClock+=dt;
+  if(onlineStateClock>=.08){
+    onlineStateClock=0;
+    if(matchActive&&!matchEnded&&playerAlive&&!aimLabActive){
+      window.fableOnlineSend?.({type:'state',x:camera.position.x,y:camera.position.y,z:camera.position.z,yaw:camera.rotation.y,pitch:camera.rotation.x,moving:move.forward||move.back||move.left||move.right,eyeHeight:move.crouch?1.12:1.7,crouching:move.crouch,grounded,weapon,health,armor,ammo,reserve,alive:playerAlive});
+    }
+  }
+  if(matchActive&&roundFreezeSeconds>0){
+    roundFreezeSeconds=Math.max(0,roundFreezeSeconds-dt);
+    buySeconds=Math.max(0,buySeconds-dt);
+    if(buyMenuOpen)$('#buyTimer').textContent=formatTime(buySeconds);
+    if(roundFreezeSeconds===0){notify('БОЙ НАЧАЛСЯ');}
+  }else if(matchActive&&buySeconds>0){buySeconds=Math.max(0,buySeconds-dt);if(buyMenuOpen)$('#buyTimer').textContent=formatTime(buySeconds);}
+  if(matchActive&&buySeconds<=0&&buyMenuOpen){closeBuyMenu();notify('ВРЕМЯ ПОКУПКИ ЗАКОНЧИЛОСЬ');}
+  if(aimLabActive&&matchActive&&!matchEnded)updateAimLabTargets(now);
+  if(!spawnEditorActive&&(controls.isLocked||touchControlsActive)&&matchActive&&!matchEnded&&roundFreezeSeconds<=0){
+    const forward=Number(move.forward)-Number(move.back),side=Number(move.right)-Number(move.left);
+    const movingInput=forward!==0||side!==0;
+    const targetMoveBlend=playerAlive&&movingInput?1:0;
+    playerMoveBlend+=(targetMoveBlend-playerMoveBlend)*Math.min(1,dt*(targetMoveBlend?10:7));
+    const speed=(move.crouch?3.1:(move.shift?7.8:5.2))*dt;
+    const len=Math.hypot(forward,side)||1;
+    if(playerAlive){
+      const oldX=camera.position.x,oldZ=camera.position.z;
+      const moving=movingInput;
+      setLoop('footsteps',moving,.32);
+      if(forward)controls.moveForward(forward/len*speed);
+      if(side)controls.moveRight(side/len*speed);
+      if(collides(camera.position.x,oldZ))camera.position.x=oldX;
+      if(collides(camera.position.x,camera.position.z))camera.position.z=oldZ;
+      velocityY-=16*dt;camera.position.y+=velocityY*dt;
+      const floorEye=((selectedMap==='custom'||selectedMap==='dust2')||selectedMap==='dust2'?customMapGroundY(camera.position.x,camera.position.z):0)+(move.crouch?1.12:1.7);
+      if(camera.position.y<floorEye){camera.position.y=floorEye;velocityY=0;grounded=true;}
+      if(grounded)camera.position.y+=(floorEye-camera.position.y)*Math.min(1,dt*16);
+      if(grounded&&moving)playerWalkPhase+=dt*(move.shift?13:move.crouch?6:9);
+      playerStrafeLean+=(side*.035-playerStrafeLean)*Math.min(1,dt*8);
+    }
+    if((mouseFireHeld||touchFireHeld)&&playerAlive)shoot();
+    if(!playerAlive||(!forward&&!side))setLoop('footsteps',false);
+    if(!aimLabActive)updateBots(dt,now);matchSeconds-=dt;
+    if(matchSeconds<=0){if(aimLabActive){matchSeconds=3600;}else if(isOnlineMatch){if(window.fableOnlineIsHost&&!onlineTimeoutSent){onlineTimeoutSent=true;window.fableOnlineSend?.({type:'round_timeout'});}}else endRound(bots.filter(b=>b.alive&&b.team===playerTeam).length+(playerAlive?1:0)>bots.filter(b=>b.alive&&b.team===enemyTeam).length);}
+    // Weapon sway is cosmetic; the camera is never rotated by the firing animation.
+    recoilKick=Math.max(0,recoilKick-dt*(weapon===1?1.15:1.7));
+    recoilSide*=Math.max(0,1-dt*9);recoilRoll*=Math.max(0,1-dt*10);
+    cameraRecoil=Math.max(0,cameraRecoil-dt*.055);shotBloom=Math.max(0,shotBloom-dt*.012);
+    const recoilDelta=cameraRecoil-appliedCameraRecoil;
+    camera.rotation.x=clamp(camera.rotation.x+recoilDelta,-1.35,1.35);appliedCameraRecoil=cameraRecoil;
+    const walkWave=Math.sin(playerWalkPhase),walkDouble=Math.sin(playerWalkPhase*2);
+    const moveBob=playerMoveBlend*(move.crouch ? .012 : .026);
+    const jumpOffset=grounded?0:clamp((camera.position.y-(move.crouch?1.12:1.7))*.035,-.035,.045);
+    gun.position.y=-.12+walkDouble*moveBob*.55+Math.sin(now*.004)*.002-recoilKick*.62-jumpOffset;
+    gun.position.z=recoilKick*.9+Math.abs(walkWave)*playerMoveBlend*.025;
+    gun.position.x=.1+walkWave*moveBob*.45+recoilSide;
+    gun.rotation.x=-recoilKick*1.35+walkDouble*playerMoveBlend*.018;
+    gun.rotation.y=walkWave*playerMoveBlend*.018;
+    gun.rotation.z=recoilRoll-playerStrafeLean*.42+walkWave*playerMoveBlend*.012;
+    arms.position.set(playerStrafeLean*.18,move.crouch?-.10:0,Math.abs(walkWave)*playerMoveBlend*.018);
+    arms.rotation.set(walkDouble*playerMoveBlend*.012,-playerStrafeLean*.18,playerStrafeLean*.65+walkWave*playerMoveBlend*.012);
+    if(inspectTimer>0){
+      inspectTimer=Math.max(0,inspectTimer-dt);
+      const p=1-inspectTimer/1.15;
+      const wave=Math.sin(Math.PI*p);
+      if(weapon===3){
+        knife.rotation.y=wave*.72;
+        knife.rotation.x=-wave*.38;
+        knife.position.y=wave*.12;
+      }else{
+        gun.rotation.y=wave*.62;
+        gun.rotation.x+=wave*.18;
+        gun.rotation.z+=wave*.12;
+        gun.position.x+=wave*.22;
+        gun.position.y+=wave*.10;
+        gun.position.z-=wave*.18;
+      }
+    }else{
+      knife.rotation.set(0,0,0);
+      knife.position.y=0;
+      gun.rotation.y=0;
+    }
+    hudClock+=dt;if(hudClock>.25){hudClock=0;$('#timer').textContent=formatTime(matchSeconds);}
+  }
+  renderer.render(scene,camera);
+}
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();if(renderer.domElement.parentElement===menuCharacterStage)sizeMenuCharacterView();else{renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio||1,touchControlsActive?1:1.25));}});
+hudUpdate();requestAnimationFrame(animate);
+
+
+function purchaseItem(item){
+  if(!buyMenuOpen||!matchActive||item.disabled||buySeconds<=0){
+    $('#buyMessage').textContent='Покупка сейчас недоступна';return;
+  }
+  if(money<item.price){
+    $('#buyMessage').textContent='Не хватает $'+(item.price-money)+' для покупки';return;
+  }
+  if(item.action==='armor'){armor=100;hasHelmet=false;}
+  else if(item.action==='helmet'){armor=100;hasHelmet=true;}
+  else if(item.action==='ak'){
+    ownedWeapons.add(1);persistOwnedWeapons();ammoPools[1]={ammo:30,reserve:90};setWeapon(1);
+  }
+  else if(item.action==='usp'){
+    ownedWeapons.add(2);persistOwnedWeapons();ammoPools[2]={ammo:12,reserve:36};setWeapon(2);
+  }
+  else if(item.action.startsWith('weapon_')){
+    const id=Number(item.action.slice(7)),def=weaponDefs[id];
+    if(!def){ $('#buyMessage').textContent='Оружие пока недоступно';return; }
+    ownedWeapons.add(id);persistOwnedWeapons();ammoPools[id]={ammo:def.mag,reserve:def.reserve};setWeapon(id);
+  }
+  else if(item.action==='ammo'){
+    const pool=ammoPools[weapon],def=weaponDefs[weapon];
+    if(!pool||!def||weapon===3){$('#buyMessage').textContent='Для этого предмета нет боезапаса';return;}
+    if(pool.reserve>=def.reserve){$('#buyMessage').textContent='Запас патронов уже полный';return;}
+    pool.reserve=def.reserve;reserve=pool.reserve;ammo=pool.ammo;
+  }
+  else if(item.action==='medkit'){if(health>=100){$('#buyMessage').textContent='Здоровье уже полное';return;}health=Math.min(100,health+50);}
+  else {$('#buyMessage').textContent='Этот предмет пока не добавлен в игру';return;}
+  money-=item.price;playSound('weapon_buy',.65);
+  $('#buyMessage').textContent='КУПЛЕНО: '+item.name;
+  hudUpdate();renderBuyMenu();
+}
+function openBuyMenu(){
+  if(!matchActive||matchEnded||buySeconds<=0||!playerAlive||buyMenuOpen)return;
+  buyMenuOpen=true;buyMenu.classList.add('open');buyMenu.setAttribute('aria-hidden','false');
+  renderBuyMenu();controls.unlock();menu.style.display='none';hud.style.display='block';
+}
+function closeBuyMenu(){
+  if(!buyMenuOpen)return;
+  buyMenuOpen=false;buyMenu.classList.remove('open');buyMenu.setAttribute('aria-hidden','true');
+  if(matchActive&&!matchEnded&&playerAlive)controls.lock();
+}
+document.querySelector('#buyClose').addEventListener('click',closeBuyMenu);
+document.querySelector('#buyShortcut').addEventListener('click',openBuyMenu);
+document.addEventListener('click',event=>{if(event.target.closest('button'))playSound('menu_click',.3);});
+document.querySelectorAll('.buy-tabs button').forEach(button=>button.addEventListener('click',()=>{
+  buyTab=button.dataset.tab;document.querySelectorAll('.buy-tabs button').forEach(b=>b.classList.toggle('active',b===button));selectedBuyItem=null;renderBuyMenu();
+}));
+document.querySelector('#buyPurchase').addEventListener('click',()=>{if(selectedBuyItem)purchaseItem(selectedBuyItem);});
++reward);}
+  hudUpdate();playSound('round_lose',.65);notify(data.winner?(data.winner===(playerTeam==='blue'?'CT':'T')?'РАУНД ЗА ВАМИ':'РАУНД ЗА ПРОТИВНИКОМ'):'НИЧЬЯ В РАУНДЕ');
+  if(roundsBlue>=13||roundsRed>=13){endMatch(playerTeam==='blue'?roundsBlue>roundsRed:roundsRed>roundsBlue);return;}
+  if(window.fableOnlineIsHost)setTimeout(()=>window.fableOnlineSend?.({type:'next_round'}),2300);
+}
+function onlineApplyRoundStart(data){
+  if(!isOnlineMatch)return;
+  roundNumber=Number(data.round)||roundNumber+1;roundsBlue=Number(data.score?.CT)||0;roundsRed=Number(data.score?.T)||0;
+  health=100;armor=0;buySeconds=15;roundFreezeSeconds=6;matchSeconds=100;playerAlive=true;spectatorMode=false;spectatorBot=null;onlineTimeoutSent=false;
+  resetRoundAmmo();setWeapon(weapon);gun.visible=weapon!==3;arms.visible=true;knife.visible=weapon===3;
+  const p=assignRoundSpawns();camera.position.set(p[0],1.7,p[1]);playerInvulnerableUntil=performance.now()+1800;matchActive=true;matchEnded=false;hudUpdate();enterGameplay();notify('РАУНД '+roundNumber+' · ЗАКУПКА');
+}
+window.rebornOnlineRoundEnd=onlineApplyRoundEnd;window.rebornOnlineRoundStart=onlineApplyRoundStart;
+function endRound(won){
+  if(isOnlineMatch||!matchActive||matchEnded)return;matchActive=false;
+  if(won){if(playerTeam==='blue')roundsBlue++;else roundsRed++;}else{if(playerTeam==='blue')roundsRed++;else roundsBlue++;}
+  if(won)lossStreak=0;else lossStreak=Math.min(4,lossStreak+1);
+  const roundReward=won?2300:[1400,1900,2400,2900,3400][lossStreak-1];addMoney(roundReward);
+  hudUpdate();playSound(won?'round_win':'round_lose',.8);notify((won?'РАУНД ЗА ВАМИ':'РАУНД ЗА ПРОТИВНИКОМ')+' · +$'+roundReward);
+  if(roundsBlue>=13||roundsRed>=13){endMatch(playerTeam==='blue'?roundsBlue>roundsRed:roundsRed>roundsBlue);return;}
+  roundNumber++;setTimeout(()=>{if(matchEnded)return;health=100;armor=0;buySeconds=15;roundFreezeSeconds=6;resetRoundAmmo();setWeapon(weapon);playerAlive=true;spectatorMode=false;spectatorBot=null;gun.visible=weapon!==3;arms.visible=true;knife.visible=weapon===3;kills=0;matchSeconds=100;const p=assignRoundSpawns();camera.position.set(p[0],1.7,p[1]);playerInvulnerableUntil=performance.now()+1800;matchActive=true;hudUpdate();enterGameplay();notify('ЗАКУПКА · СТАРТ ЧЕРЕЗ 6 СЕКУНД');},2200);
+}
+function endMatch(won){
+  if(matchEnded)return;matchEnded=true;matchActive=false;clearAimLabPanel();playSound(won?'round_win':'round_lose',.9);notify(won?'ПОБЕДА В МАТЧЕ':'ПОРАЖЕНИЕ');
+  setTimeout(()=>{controls.unlock();setLoop('menu_music',true,.35);menu.style.display='grid';$('#menuTitle').textContent=won?'ПОБЕДА':'МАТЧ ОКОНЧЕН';$('#menuText').textContent='Результат: '+kills+' фрагов · '+deaths+' смертей. Нажми, чтобы сыграть ещё раз.';},1200);
+}
+function openExitConfirm(){
+  if(!matchActive||matchEnded||exitConfirmOpen)return;
+  exitConfirmOpen=true;pauseMenuOpen=true;mouseFireHeld=false;touchFireHeld=false;
+  move.forward=move.back=move.left=move.right=move.shift=move.crouch=false;
+  const dialog=$('#exitConfirm');dialog.classList.add('visible');dialog.setAttribute('aria-hidden','false');
+  if(controls.isLocked)controls.unlock();
+}
+function closeExitConfirm(){
+  if(!exitConfirmOpen)return;
+  exitConfirmOpen=false;pauseMenuOpen=false;
+  const dialog=$('#exitConfirm');dialog.classList.remove('visible');dialog.setAttribute('aria-hidden','true');
+  if(matchActive&&!matchEnded&&playerAlive)enterGameplay();
+}
+function confirmExitMatch(){
+  exitConfirmOpen=false;pauseMenuOpen=false;matchActive=false;matchEnded=true;clearAimLabPanel();buyMenuOpen=false;
+  $('#exitConfirm').classList.remove('visible');$('#exitConfirm').setAttribute('aria-hidden','true');
+  $('#buyMenu').classList.remove('open');$('#buyMenu').setAttribute('aria-hidden','true');
+  controls.unlock();setLoop('menu_music',true,.35);hud.style.display='none';menu.style.display='grid';
+  $('#menuTitle').innerHTML='МАТЧ <em>ЗАВЕРШЁН</em>';
+  $('#menuText').textContent='Ты покинул матч. Нажми «Играть», чтобы начать новый.';
+  
+}
+$('#exitContinue').addEventListener('click',closeExitConfirm);
+$('#exitLeave').addEventListener('click',confirmExitMatch);
+$('#pauseSettings').addEventListener('click',()=>{
+  const modal=$('#settingsModal');
+  modal.classList.add('visible');modal.setAttribute('aria-hidden','false');
+});
+
+controls.addEventListener('lock',()=>{setLoop('menu_music',false);menu.style.display='none';hud.style.display='block';});
+controls.addEventListener('unlock',()=>{setLoop('footsteps',false);if(buyMenuOpen||exitConfirmOpen)return;if(!matchEnded&&!matchActive){leaveGameplayTouchUI();setLoop('menu_music',true,.35);menu.style.display='grid';hud.style.display='none';}});
+addEventListener('keydown',e=>{
+  if(e.code==='F6'){if(!e.repeat)toggleSpawnEditor();return;}
+  if(spawnEditorActive)return;
+  if(e.code==='KeyW')move.forward=true;if(e.code==='KeyS')move.back=true;
+  if(e.code==='KeyA')move.left=true;if(e.code==='KeyD')move.right=true;
+  if(e.code==='ShiftLeft'||e.code==='ShiftRight')move.shift=true;
+  if(e.code==='KeyC')move.crouch=true;
+  if(e.code==='Space'&&grounded&&controls.isLocked&&roundFreezeSeconds<=0){playSound('jump',.55);velocityY=6.2;grounded=false;}
+  if(e.code==='KeyB'){if(buyMenuOpen)closeBuyMenu();else openBuyMenu();return;}
+  if(e.code==='Escape'&&buyMenuOpen){e.preventDefault();closeBuyMenu();return;}
+  if(e.code==='Escape'&&matchActive&&!matchEnded){e.preventDefault();e.stopImmediatePropagation();openExitConfirm();return;}
+  if(e.code==='KeyR')reload();
+  if(e.code==='KeyF'&&controls.isLocked&&matchActive&&playerAlive&&!buyMenuOpen&&inspectTimer<=0)inspectTimer=1.15;
+  if(e.code==='Digit1')setWeapon(1);
+  if(e.code==='Digit2')setWeapon(2);if(e.code==='Digit3')setWeapon(3);
+  if(e.code==='Digit4')setWeapon(4);if(e.code==='Digit5')setWeapon(5);
+  if(e.code==='Digit6')setWeapon(6);if(e.code==='Digit7')setWeapon(7);if(e.code==='Digit8')setWeapon(8);
+  if(e.code==='Digit9')setWeapon(9);if(e.code==='Digit0')setWeapon(10);
+});
+addEventListener('keyup',e=>{
+  if(e.code==='KeyW')move.forward=false;if(e.code==='KeyS')move.back=false;
+  if(e.code==='KeyA')move.left=false;if(e.code==='KeyD')move.right=false;
+  if(e.code==='ShiftLeft'||e.code==='ShiftRight')move.shift=false;
+  if(e.code==='KeyC')move.crouch=false;
+});
+addEventListener('mousedown',e=>{
+  if(e.button===2){if(weapon===8)setAwpScope(true);return;}
+  if(e.button!==0)return;
+  mouseFireHeld=true;
+  shoot();
+});
+addEventListener('mouseup',e=>{if(e.button===0)mouseFireHeld=false;if(e.button===2)setAwpScope(false);});
+addEventListener('blur',()=>{mouseFireHeld=false;});
+document.addEventListener('pointerlockchange',()=>{if(!controls.isLocked)mouseFireHeld=false;});
+function updateBots(dt,now){
+  if(roundFreezeSeconds>0)return;
+  const living=bots.filter(b=>b.alive);
+  // Solid body separation: resolve overlap several times before AI movement.
+  const bodyGap=1.02;
+  for(let pass=0;pass<3;pass++){
+    for(let i=0;i<living.length;i++)for(let j=i+1;j<living.length;j++){
+      const a=living[i].root.position,b=living[j].root.position;
+      let dx=b.x-a.x,dz=b.z-a.z,d=Math.hypot(dx,dz);
+      if(d>=bodyGap)continue;
+      if(d<.001){dx=(i%2?1:-1);dz=(j%2?1:-1);d=Math.hypot(dx,dz);}
+      const overlap=bodyGap-d,ux=dx/d,uz=dz/d;
+      const ax=a.x-ux*overlap*.5,az=a.z-uz*overlap*.5;
+      const bx=b.x+ux*overlap*.5,bz=b.z+uz*overlap*.5;
+      const canA=!collides(ax,az,.42),canB=!collides(bx,bz,.42);
+      if(canA&&canB){a.x=ax;a.z=az;b.x=bx;b.z=bz;}
+      else if(canA){a.x-=ux*overlap;a.z-=uz*overlap;}
+      else if(canB){b.x+=ux*overlap;b.z+=uz*overlap;}
+    }
+  }
+  for(const bot of bots){
+    if(!bot.alive)continue;
+    const pos=bot.root.position;
+    let target=null,dist=Infinity;
+    if(bot.team!==playerTeam){
+      if(playerAlive){
+        target={position:camera.position,isPlayer:true};
+        dist=Math.hypot(camera.position.x-pos.x,camera.position.z-pos.z);
+      }
+      for(const ally of living){
+        if(!ally.alive||ally.team!==playerTeam)continue;
+        const d=Math.hypot(ally.root.position.x-pos.x,ally.root.position.z-pos.z);
+        if(d<dist){dist=d;target={position:ally.root.position,bot:ally};}
+      }
+    }else{
+      // CT teammates hunt only red-team bots; never treat the player as an enemy or follow target.
+      for(const enemy of living){
+        if(enemy===bot||!enemy.alive||enemy.team===bot.team)continue;
+        const d=Math.hypot(enemy.root.position.x-pos.x,enemy.root.position.z-pos.z);
+        if(d<dist){dist=d;target={position:enemy.root.position,bot:enemy};}
+      }
+    }
+    // Цель каждый кадр выбирается по ближайшему противнику; фиксированных маршрутных точек нет.
+    bot.phase+=dt*7;
+    const combatRange=40;
+    const movingBot=dist>combatRange;
+    if(bot.mixer){bot.mixer.update(dt);setTeamCharacterAnimation(bot,movingBot?'run':'idle');}
+    const stride=movingBot?Math.sin(bot.phase)*.52:0;
+    bot.legs[0].rotation.x=stride;bot.legs[1].rotation.x=-stride;
+    bot.feet[0].rotation.x=-stride*.42;bot.feet[1].rotation.x=stride*.42;
+    bot.arms[0].rotation.x=-stride*.48;bot.arms[1].rotation.x=stride*.48;
+    bot.torso.position.y=1.28+(movingBot?Math.abs(Math.sin(bot.phase*2))*.035:0);
+    bot.chest.position.y=1.42+(movingBot?Math.abs(Math.sin(bot.phase*2))*.035:0);
+    bot.head.position.y=1.88+(movingBot?Math.abs(Math.sin(bot.phase*2))*.035:0);
+    if(!target)continue;
+    const dx=target.position.x-pos.x,dz=target.position.z-pos.z,d=Math.hypot(dx,dz);
+    // Rebuild a compact grid route when needed; target motion alone does not force a full search every frame.
+    if(now>bot.pathAt||!bot.path.length||!bot.pathTarget||Math.hypot(target.position.x-bot.pathTarget.x,target.position.z-bot.pathTarget.z)>2.2){
+      bot.path=findBotPath(pos.x,pos.z,target.position.x,target.position.z);
+      bot.pathTarget={x:target.position.x,z:target.position.z};bot.pathCursor=0;bot.pathAt=now+620+(bot.index%4)*75;
+    }
+    while(bot.pathCursor<bot.path.length&&Math.hypot(bot.path[bot.pathCursor].x-pos.x,bot.path[bot.pathCursor].z-pos.z)<1.05)bot.pathCursor++;
+    const waypoint=bot.path[bot.pathCursor]||target.position;
+    const moveDx=waypoint.x-pos.x,moveDz=waypoint.z-pos.z;
+    bot.root.rotation.y=Math.atan2(dx,dz);
+    const muzzle=pos.clone().add(new THREE.Vector3(Math.sin(bot.root.rotation.y)*.48,1.55,Math.cos(bot.root.rotation.y)*.48));
+    const aim=target.position.clone?target.position.clone():new THREE.Vector3(target.position.x,1.25,target.position.z);
+    aim.y=target.isPlayer?camera.position.y:1.25;
+    const hasSight=clearShot(muzzle,aim);
+    if(d>combatRange||!hasSight){
+      const waypointDistance=Math.hypot(moveDx,moveDz);
+      const step=Math.min(4.6*dt,Math.max(.12,waypointDistance-.48));
+      const baseAngle=Math.atan2(moveDx,moveDz);
+      if(now>(bot.nextThink||0)){
+        bot.nextThink=now+850+Math.random()*900;
+        bot.pathBias=Math.random()<.5?-1:1;
+      }
+      // Бот сам выбирает направление обхода: проверяет несколько углов,
+      // избегает стен и союзников, но продолжает двигаться к выбранному врагу.
+      const bias=bot.pathBias||1;
+      const offsets=[0,bias*.42,-bias*.42,bias*.88,-bias*.88,bias*1.35,-bias*1.35,bias*2.05,-bias*2.05,bias*2.7,-bias*2.7,Math.PI];
+      let best=null,bestScore=Infinity;
+      for(const offset of offsets){
+        const angle=baseAngle+offset;
+        const vx=Math.sin(angle),vz=Math.cos(angle);
+        const nx=pos.x+vx*step,nz=pos.z+vz*step;
+        if(collides(nx,nz,.38))continue;
+        let crowdPenalty=0,blocked=false;
+        for(const other of living){
+          if(other===bot||!other.alive)continue;
+          const od=Math.hypot(nx-other.root.position.x,nz-other.root.position.z);
+          const current=Math.hypot(pos.x-other.root.position.x,pos.z-other.root.position.z);
+          if(od<1.02&&(current>=1.02||od<current-.005)){blocked=true;break;}
+          if(od<1.35)crowdPenalty+=(1.35-od)*1.8;
+        }
+        if(blocked)continue;
+        const remaining=Math.hypot(waypoint.x-nx,waypoint.z-nz);
+        const score=remaining+Math.abs(offset)*.38+crowdPenalty+Math.random()*.035;
+        if(score<bestScore){bestScore=score;best=[nx,nz];}
+      }
+      if(best){pos.x=best[0];pos.z=best[1];}
+      else{
+        bot.path=[];bot.pathAt=0;bot.pathBias=-(bot.pathBias||1);
+        const angle=baseAngle+(bot.pathBias||1)*Math.PI/2;
+        const nx=pos.x+Math.sin(angle)*step,nz=pos.z+Math.cos(angle)*step;
+        const teammateClear=living.every(other=>other===bot||!other.alive||Math.hypot(nx-other.root.position.x,nz-other.root.position.z)>=1.02);
+        if(!collides(nx,nz,.42)&&teammateClear)pos.set(nx,0,nz);
+      }
+      const moved=Math.hypot(pos.x-bot.lastX,pos.z-bot.lastZ);
+      if(moved<.025)bot.stuckTime=(bot.stuckTime||0)+dt;else bot.stuckTime=0;
+      bot.lastX=pos.x;bot.lastZ=pos.z;
+      if(bot.stuckTime>.72){bot.path=[];bot.pathAt=0;bot.pathCursor=0;bot.pathBias=-(bot.pathBias||1);bot.stuckTime=0;bot.nextThink=0;}
+    }else if(hasSight&&now>bot.nextShot){
+      bot.nextShot=now+(bot.team==='blue'?520:560)+Math.random()*260;
+      const hitChance=Math.max(.24,Math.min(.72,.76-d*.012));
+      const hit=Math.random()<hitChance;
+      const missSpread=hit?0:Math.max(.7,d*.075);
+      const tracerEnd=aim.clone();
+      if(!hit){
+        tracerEnd.x+=(Math.random()-.5)*missSpread*2;
+        tracerEnd.y+=(Math.random()-.5)*missSpread*.65;
+        tracerEnd.z+=(Math.random()-.5)*missSpread*2;
+      }
+      spawnTracer(muzzle,tracerEnd,bot.team==='blue'?0x62c8ff:0xff694f);
+      playSound('gunshot_ak',.22);
+      if(hit&&target.isPlayer&&bot.team===enemyTeam)damagePlayer(GAME_DAMAGE);
+      else if(hit&&target.bot&&target.bot.alive){
+        target.bot.hp=Math.max(0,target.bot.hp-GAME_DAMAGE);
+        if(target.bot.hp<=0){
+          target.bot.alive=false;scene.remove(target.bot.root);target.bot.nextRespawn=Infinity;
+          addKillFeed(bot.team==='blue'?'СОЮЗНИК':'ПРОТИВНИК',bot.weaponName);
+        }
+      }
+    }
+  }
+  // A dead player spectates a surviving CT teammate until the round is decided.
+  if(spectatorMode){
+    if(!spectatorBot||!spectatorBot.alive)spectatorBot=bots.find(b=>b.alive&&b.team===playerTeam)||null;
+    if(spectatorBot){
+      const p=spectatorBot.root.position, a=spectatorBot.root.rotation.y;
+      camera.position.set(p.x-Math.sin(a)*3.2,2.25,p.z-Math.cos(a)*3.2);
+      camera.lookAt(p.x,1.35,p.z);
+    }
+  }
+  const alliesAlive=bots.some(b=>b.alive&&b.team===playerTeam);
+  const enemiesAlive=bots.some(b=>b.alive&&b.team===enemyTeam);
+  if(!enemiesAlive)endRound(true);
+  else if(!alliesAlive&&!playerAlive)endRound(false);
+}
+let previous=performance.now(),hudClock=0;
+function animate(now){
+  requestAnimationFrame(animate);
+  const dt=Math.min((now-previous)/1000,.04);previous=now;
+  if(pauseMenuOpen){renderer.render(scene,camera);return;}
+  updateOnlinePlayers(dt,now);
+  onlineStateClock+=dt;
+  if(onlineStateClock>=.08){
+    onlineStateClock=0;
+    if(matchActive&&!matchEnded&&playerAlive&&!aimLabActive){
+      window.fableOnlineSend?.({type:'state',x:camera.position.x,y:camera.position.y,z:camera.position.z,yaw:camera.rotation.y,pitch:camera.rotation.x,moving:move.forward||move.back||move.left||move.right,eyeHeight:move.crouch?1.12:1.7,crouching:move.crouch,grounded,weapon,health,armor,ammo,reserve,alive:playerAlive});
+    }
+  }
+  if(matchActive&&roundFreezeSeconds>0){
+    roundFreezeSeconds=Math.max(0,roundFreezeSeconds-dt);
+    buySeconds=Math.max(0,buySeconds-dt);
+    if(buyMenuOpen)$('#buyTimer').textContent=formatTime(buySeconds);
+    if(roundFreezeSeconds===0){notify('БОЙ НАЧАЛСЯ');}
+  }else if(matchActive&&buySeconds>0){buySeconds=Math.max(0,buySeconds-dt);if(buyMenuOpen)$('#buyTimer').textContent=formatTime(buySeconds);}
+  if(matchActive&&buySeconds<=0&&buyMenuOpen){closeBuyMenu();notify('ВРЕМЯ ПОКУПКИ ЗАКОНЧИЛОСЬ');}
+  if(aimLabActive&&matchActive&&!matchEnded)updateAimLabTargets(now);
+  if(!spawnEditorActive&&(controls.isLocked||touchControlsActive)&&matchActive&&!matchEnded&&roundFreezeSeconds<=0){
+    const forward=Number(move.forward)-Number(move.back),side=Number(move.right)-Number(move.left);
+    const movingInput=forward!==0||side!==0;
+    const targetMoveBlend=playerAlive&&movingInput?1:0;
+    playerMoveBlend+=(targetMoveBlend-playerMoveBlend)*Math.min(1,dt*(targetMoveBlend?10:7));
+    const speed=(move.crouch?3.1:(move.shift?7.8:5.2))*dt;
+    const len=Math.hypot(forward,side)||1;
+    if(playerAlive){
+      const oldX=camera.position.x,oldZ=camera.position.z;
+      const moving=movingInput;
+      setLoop('footsteps',moving,.32);
+      if(forward)controls.moveForward(forward/len*speed);
+      if(side)controls.moveRight(side/len*speed);
+      if(collides(camera.position.x,oldZ))camera.position.x=oldX;
+      if(collides(camera.position.x,camera.position.z))camera.position.z=oldZ;
+      velocityY-=16*dt;camera.position.y+=velocityY*dt;
+      const floorEye=((selectedMap==='custom'||selectedMap==='dust2')||selectedMap==='dust2'?customMapGroundY(camera.position.x,camera.position.z):0)+(move.crouch?1.12:1.7);
+      if(camera.position.y<floorEye){camera.position.y=floorEye;velocityY=0;grounded=true;}
+      if(grounded)camera.position.y+=(floorEye-camera.position.y)*Math.min(1,dt*16);
+      if(grounded&&moving)playerWalkPhase+=dt*(move.shift?13:move.crouch?6:9);
+      playerStrafeLean+=(side*.035-playerStrafeLean)*Math.min(1,dt*8);
+    }
+    if((mouseFireHeld||touchFireHeld)&&playerAlive)shoot();
+    if(!playerAlive||(!forward&&!side))setLoop('footsteps',false);
+    if(!aimLabActive)updateBots(dt,now);matchSeconds-=dt;
+    if(matchSeconds<=0){if(aimLabActive){matchSeconds=3600;}else if(isOnlineMatch){if(window.fableOnlineIsHost&&!onlineTimeoutSent){onlineTimeoutSent=true;window.fableOnlineSend?.({type:'round_timeout'});}}else endRound(bots.filter(b=>b.alive&&b.team===playerTeam).length+(playerAlive?1:0)>bots.filter(b=>b.alive&&b.team===enemyTeam).length);}
+    // Weapon sway is cosmetic; the camera is never rotated by the firing animation.
+    recoilKick=Math.max(0,recoilKick-dt*(weapon===1?1.15:1.7));
+    recoilSide*=Math.max(0,1-dt*9);recoilRoll*=Math.max(0,1-dt*10);
+    cameraRecoil=Math.max(0,cameraRecoil-dt*.055);shotBloom=Math.max(0,shotBloom-dt*.012);
+    const recoilDelta=cameraRecoil-appliedCameraRecoil;
+    camera.rotation.x=clamp(camera.rotation.x+recoilDelta,-1.35,1.35);appliedCameraRecoil=cameraRecoil;
+    const walkWave=Math.sin(playerWalkPhase),walkDouble=Math.sin(playerWalkPhase*2);
+    const moveBob=playerMoveBlend*(move.crouch ? .012 : .026);
+    const jumpOffset=grounded?0:clamp((camera.position.y-(move.crouch?1.12:1.7))*.035,-.035,.045);
+    gun.position.y=-.12+walkDouble*moveBob*.55+Math.sin(now*.004)*.002-recoilKick*.62-jumpOffset;
+    gun.position.z=recoilKick*.9+Math.abs(walkWave)*playerMoveBlend*.025;
+    gun.position.x=.1+walkWave*moveBob*.45+recoilSide;
+    gun.rotation.x=-recoilKick*1.35+walkDouble*playerMoveBlend*.018;
+    gun.rotation.y=walkWave*playerMoveBlend*.018;
+    gun.rotation.z=recoilRoll-playerStrafeLean*.42+walkWave*playerMoveBlend*.012;
+    arms.position.set(playerStrafeLean*.18,move.crouch?-.10:0,Math.abs(walkWave)*playerMoveBlend*.018);
+    arms.rotation.set(walkDouble*playerMoveBlend*.012,-playerStrafeLean*.18,playerStrafeLean*.65+walkWave*playerMoveBlend*.012);
+    if(inspectTimer>0){
+      inspectTimer=Math.max(0,inspectTimer-dt);
+      const p=1-inspectTimer/1.15;
+      const wave=Math.sin(Math.PI*p);
+      if(weapon===3){
+        knife.rotation.y=wave*.72;
+        knife.rotation.x=-wave*.38;
+        knife.position.y=wave*.12;
+      }else{
+        gun.rotation.y=wave*.62;
+        gun.rotation.x+=wave*.18;
+        gun.rotation.z+=wave*.12;
+        gun.position.x+=wave*.22;
+        gun.position.y+=wave*.10;
+        gun.position.z-=wave*.18;
+      }
+    }else{
+      knife.rotation.set(0,0,0);
+      knife.position.y=0;
+      gun.rotation.y=0;
+    }
+    hudClock+=dt;if(hudClock>.25){hudClock=0;$('#timer').textContent=formatTime(matchSeconds);}
+  }
+  renderer.render(scene,camera);
+}
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();if(renderer.domElement.parentElement===menuCharacterStage)sizeMenuCharacterView();else{renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio||1,touchControlsActive?1:1.25));}});
+hudUpdate();requestAnimationFrame(animate);
+
+
+function purchaseItem(item){
+  if(!buyMenuOpen||!matchActive||item.disabled||buySeconds<=0){
+    $('#buyMessage').textContent='Покупка сейчас недоступна';return;
+  }
+  if(money<item.price){
+    $('#buyMessage').textContent='Не хватает $'+(item.price-money)+' для покупки';return;
+  }
+  if(item.action==='armor'){armor=100;hasHelmet=false;}
+  else if(item.action==='helmet'){armor=100;hasHelmet=true;}
+  else if(item.action==='ak'){
+    ownedWeapons.add(1);persistOwnedWeapons();ammoPools[1]={ammo:30,reserve:90};setWeapon(1);
+  }
+  else if(item.action==='usp'){
+    ownedWeapons.add(2);persistOwnedWeapons();ammoPools[2]={ammo:12,reserve:36};setWeapon(2);
+  }
+  else if(item.action.startsWith('weapon_')){
+    const id=Number(item.action.slice(7)),def=weaponDefs[id];
+    if(!def){ $('#buyMessage').textContent='Оружие пока недоступно';return; }
+    ownedWeapons.add(id);persistOwnedWeapons();ammoPools[id]={ammo:def.mag,reserve:def.reserve};setWeapon(id);
+  }
+  else if(item.action==='ammo'){
+    const pool=ammoPools[weapon],def=weaponDefs[weapon];
+    if(!pool||!def||weapon===3){$('#buyMessage').textContent='Для этого предмета нет боезапаса';return;}
+    if(pool.reserve>=def.reserve){$('#buyMessage').textContent='Запас патронов уже полный';return;}
+    pool.reserve=def.reserve;reserve=pool.reserve;ammo=pool.ammo;
+  }
+  else if(item.action==='medkit'){if(health>=100){$('#buyMessage').textContent='Здоровье уже полное';return;}health=Math.min(100,health+50);}
+  else {$('#buyMessage').textContent='Этот предмет пока не добавлен в игру';return;}
+  money-=item.price;playSound('weapon_buy',.65);
+  $('#buyMessage').textContent='КУПЛЕНО: '+item.name;
+  hudUpdate();renderBuyMenu();
+}
+function openBuyMenu(){
+  if(!matchActive||matchEnded||buySeconds<=0||!playerAlive||buyMenuOpen)return;
+  buyMenuOpen=true;buyMenu.classList.add('open');buyMenu.setAttribute('aria-hidden','false');
+  renderBuyMenu();controls.unlock();menu.style.display='none';hud.style.display='block';
+}
+function closeBuyMenu(){
+  if(!buyMenuOpen)return;
+  buyMenuOpen=false;buyMenu.classList.remove('open');buyMenu.setAttribute('aria-hidden','true');
+  if(matchActive&&!matchEnded&&playerAlive)controls.lock();
+}
+document.querySelector('#buyClose').addEventListener('click',closeBuyMenu);
+document.querySelector('#buyShortcut').addEventListener('click',openBuyMenu);
+document.addEventListener('click',event=>{if(event.target.closest('button'))playSound('menu_click',.3);});
+document.querySelectorAll('.buy-tabs button').forEach(button=>button.addEventListener('click',()=>{
+  buyTab=button.dataset.tab;document.querySelectorAll('.buy-tabs button').forEach(b=>b.classList.toggle('active',b===button));selectedBuyItem=null;renderBuyMenu();
+}));
+document.querySelector('#buyPurchase').addEventListener('click',()=>{if(selectedBuyItem)purchaseItem(selectedBuyItem);});
++(base+ctBonus));}
+function applyBombReward(kind){const amount=kind==='plant'||kind==='defuse'?300:0;if(amount){addMoney(amount);hudUpdate();notify((kind==='plant'?'УСТАНОВКА БОМБЫ':'РАЗМИНИРОВАНИЕ')+' · +
+let velocityY=0, grounded=true, lastShot=0, playerInvulnerableUntil=0;
+let playerMoveBlend=0,playerWalkPhase=0,playerStrafeLean=0;
+let playerAlive=true, spectatorMode=false, spectatorBot=null;
+const move={forward:false,back:false,left:false,right:false,shift:false,crouch:false};
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+let toastTimer=0;
+function notify(s){toast.textContent=s;clearTimeout(toastTimer);toastTimer=setTimeout(()=>toast.textContent='',1800);}
+function addKillFeed(killerName,weaponName){const feed=$('#killFeed');if(!feed)return;const row=document.createElement('div');row.className='kill-row';const killer=document.createElement('b');killer.textContent=killerName;const icon=document.createElement('span');icon.className='kill-weapon';icon.textContent=weaponName==='USP-S'?'◆':'▰';const victim=document.createElement('span');victim.textContent='БОТ';row.append(killer,icon,victim);feed.prepend(row);while(feed.children.length>5)feed.lastElementChild.remove();setTimeout(()=>{row.classList.add('fade');setTimeout(()=>row.remove(),500);},5000);}
+function hudUpdate(){
+  $('#health').textContent=Math.round(health); $('#armor').textContent=Math.round(armor); $('#kills').textContent=aimLabActive?aimLabHits:kills; $('#deaths').textContent=aimLabActive?Math.max(0,aimLabShots-aimLabHits):deaths;
+  $('#ammo').textContent=aimLabActive?'∞':weapon===3?'∞':ammo+' / '+reserve;
+  $('#weaponName').textContent=weaponDefs[weapon].name;
+  $('#timer').textContent=formatTime(matchSeconds);
+  $('#score').textContent=aimLabActive?'AIM LAB':roundsBlue+' : '+roundsRed;$('#round').textContent=aimLabActive?'ТРЕНИРОВКА': 'РАУНД '+roundNumber+' / 24';
+}
+function formatTime(s){const n=Math.max(0,Math.ceil(s));return String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0');}
+const buyItems={
+ gear:[{name:'Бронежилет',price:650,icon:'▰',action:'armor'},{name:'Бронежилет + шлем',price:1000,icon:'⬟',action:'helmet'},{name:'Аптечка',price:500,icon:'+',action:'medkit'}],
+ pistols:[{name:'USP-S',price:200,icon:'◀',action:'usp'},{name:'Glock-18',price:200,icon:'◀',action:'weapon_4'},{name:'Desert Eagle',price:700,icon:'◀',action:'weapon_5'},{name:'Боезапас',price:150,icon:'▤',action:'ammo'}],
+ smg:[{name:'UMP-45',price:1200,icon:'▰',action:'weapon_6'},{name:'MP7',price:1500,icon:'▰',action:'weapon_9'},{name:'P90',price:2350,icon:'▰',action:'weapon_10'}],
+ rifles:[{name:'AK-47',price:2700,icon:'━',action:'ak'},{name:'M4A1-S',price:2900,icon:'━',action:'weapon_7'},{name:'AWP',price:4750,icon:'━',action:'weapon_8'}],
+ grenades:[{name:'Светошумовая граната',price:200,icon:'●',disabled:true},{name:'Дымовая граната',price:300,icon:'●',disabled:true},{name:'Осколочная граната',price:300,icon:'●',disabled:true}]
+};
+const buyMenu=document.querySelector('#buyMenu'),buyGrid=document.querySelector('#buyGrid');
+let buyTab='pistols';
+const shopShapes={
+  'AK-47':'<path d="M12 30h18l7-5h35l9 5h20v7H79l-9 5H42l-8-5H12z"/><path d="M45 42l8 0 4 17-8 0zM75 26l18-3 3 4-17 4z"/>',
+  'M4A1-S':'<path d="M10 31h22l8-5h35l8 5h18v7H79l-7 5H42l-8-5H10z"/><path d="M44 42h9l3 15h-9zM83 28h19v5H83z"/>',
+  'AWP':'<path d="M7 31h25l8-5h43l8 5h13v6H88l-8 5H42l-8-5H7z"/><path d="M45 42h8l4 14h-9zM48 22h28v5H48z"/>',
+  'UMP-45':'<path d="M15 30h18l7-5h28l8 5h18v8H77l-7 5H41l-8-5H15z"/><path d="M45 42h9l3 14h-9z"/>',
+  'MP7':'<path d="M17 29h20l6-5h27l8 5h15v8H77l-7 5H43l-7-5H17z"/><path d="M47 42h8l3 13h-9z"/>',
+  'P90':'<path d="M15 26h70l8 7-8 11H25l-10-7z"/><path d="M45 43h10l4 13H48z"/>',
+  'USP-S':'<path d="M27 29h34l8 4h13v7H69l-8 4H36l-9-5z"/><path d="M40 43h12l3 16H43zM80 31h18v6H80z"/>',
+  'Glock-18':'<path d="M28 29h38l8 5h12v7H71l-8 4H37l-9-5z"/><path d="M41 43h12l3 15H44z"/>',
+  'Desert Eagle':'<path d="M24 27h48l10 7h12v8H76l-8 4H34l-10-6z"/><path d="M42 44h13l4 15H45z"/>'
+};
+let selectedBuyItem=null;
+const buyDescriptions={
+  'USP-S':'Точный стартовый пистолет с глушителем. Подходит для аккуратной стрельбы.','Боезапас':'Пополняет запас патронов для выбранного оружия.','Аптечка':'Восстанавливает здоровье, но не выше 100.',
+  'AK-47':'Мощная автоматическая винтовка. Основное оружие стороны Т.',
+  'Бронежилет':'Защита корпуса от входящего урона.',
+  'Бронежилет + шлем':'Полный комплект защиты головы и корпуса.',
+  'Glock-18':'Стартовый пистолет стороны Т.',
+  'M4A1-S':'Винтовка стороны КТ с глушителем.',
+  'Desert Eagle':'Тяжёлый пистолет с высоким уроном.',
+  'AWP':'Снайперская винтовка для дальних дистанций.'
+};
+function updateBuyPreview(item){
+  selectedBuyItem=item;
+  const shape=shopShapes[item?.name]||'<circle cx="60" cy="36" r="13"/>';
+  $('#buyPreviewSvg').innerHTML='<svg viewBox="0 0 120 70" role="img" aria-label="Изображение '+(item?.name||'предмета')+'"><g fill="currentColor" stroke="#101719" stroke-width="1.5" stroke-linejoin="round">'+shape+'</g></svg>';
+  $('#buyPreviewName').textContent=item?.name||'ВЫБЕРИ ПРЕДМЕТ';
+  $('#buyPreviewCategory').textContent=buyTab==='gear'?'СНАРЯЖЕНИЕ':buyTab==='pistols'?'ПИСТОЛЕТ':buyTab==='rifles'?'ВИНТОВКА':buyTab==='smg'?'ПИСТОЛЕТ-ПУЛЕМЁТ':'ГРАНАТА';
+  $('#buyPreviewType').textContent=item?.disabled?'СКОРО В ИГРЕ':item?.action?'ДОСТУПНО ДЛЯ ПОКУПКИ':'ПРЕДМЕТ';
+  $('#buyPreviewDesc').textContent=buyDescriptions[item?.name]||'Предмет экипировки для матча.';
+  $('#buyPreviewPrice').textContent='$'+(item?.price??0);
+  const stats={
+    'AK-47':['34','30 / 90','ДАЛЬНЯЯ'],'USP-S':['42','12 / 36','СРЕДНЯЯ'],
+    'Glock-18':['25','20 / 120','СРЕДНЯЯ'],'Desert Eagle':['62','7 / 35','ДАЛЬНЯЯ'],
+    'UMP-45':['29','25 / 100','СРЕДНЯЯ'],'MP7':['27','30 / 120','СРЕДНЯЯ'],
+    'P90':['24','50 / 100','СРЕДНЯЯ'],'M4A1-S':['31','25 / 75','ДАЛЬНЯЯ'],
+    'AWP':['90','5 / 30','ДАЛЬНЯЯ'],'Боезапас':['—','ПОПОЛНЕНИЕ','—'],'Аптечка':['+50','—','—']
+  };
+  const stat=stats[item?.name]||['—','—','—'];
+  $('#buyStatDamage').textContent=stat[0];$('#buyStatAmmo').textContent=stat[1];$('#buyStatRange').textContent=stat[2];
+  const purchase=$('#buyPurchase');
+  const activeDef=weaponDefs[weapon];
+  const alreadyFull=(item?.action==='ammo'&&!!ammoPools[weapon]&&!!activeDef&&ammoPools[weapon].reserve>=activeDef.reserve)||(item?.action==='medkit'&&health>=100);
+  purchase.disabled=!item||!!item.disabled||!item.action||money<item.price||buySeconds<=0||alreadyFull;
+  purchase.innerHTML=purchase.disabled?'НЕДОСТУПНО <span>—</span>':'КУПИТЬ <span>↗</span>';
+  document.querySelectorAll('.buy-card').forEach(card=>card.classList.toggle('selected',Number(card.dataset.index)===((buyItems[buyTab]||[]).indexOf(item))));
+}
+function renderBuyMenu(){
+  $('#buyMoney').textContent='$'+money;
+  $('#buyTimer').textContent=formatTime(buySeconds);
+  $('#buyTeamLabel').textContent='СТОРОНА · '+(playerTeam==='blue'?'КТ':'Т');
+  buyGrid.innerHTML='';
+  const items=buyItems[buyTab]||[];
+  items.forEach((item,index)=>{
+    const card=document.createElement('button');
+    const unaffordable=money<item.price;
+    card.className='buy-card';
+    card.dataset.index=String(index);
+    card.disabled=false;
+    card.classList.toggle('coming-soon',!!item.disabled);
+    card.classList.toggle('unaffordable',!item.disabled&&unaffordable);
+    card.setAttribute('aria-label',item.name+' — $'+item.price);
+    const shape=shopShapes[item.name]||'<circle cx="60" cy="36" r="13"/>';
+    card.innerHTML='<span class="slot">'+String(index+1).padStart(2,'0')+'</span><span class="item-name"></span><span class="shop-preview"><svg viewBox="0 0 120 70" role="img" aria-label="Миниатюра"><g fill="currentColor" stroke="#111820" stroke-width="1.5" stroke-linejoin="round">'+shape+'</g></svg></span><span class="price"></span>';
+    card.querySelector('.item-name').textContent=item.name;
+    card.querySelector('.price').textContent='$'+item.price+(unaffordable?' · НЕ ХВАТАЕТ':'');
+    card.addEventListener('click',()=>updateBuyPreview(item));
+    buyGrid.appendChild(card);
+  });
+  const current=items.includes(selectedBuyItem)?selectedBuyItem:(items.find(item=>!item.disabled&&item.action)||items[0]);
+  updateBuyPreview(current||null);
+}
+function saveActiveWeaponAmmo(){
+  if(weapon===3)return;
+  if(!ammoPools[weapon])ammoPools[weapon]={ammo:ammo,reserve:reserve};
+  ammoPools[weapon].ammo=ammo;
+  ammoPools[weapon].reserve=reserve;
+}
+function syncWeaponModels(){
+  akModel.visible=weapon===1;
+  uspModel.visible=weapon===2;
+  for(const [id,model] of Object.entries(extraWeaponModels))model.visible=weapon===Number(id);
+  gun.visible=playerAlive&&weapon!==3;
+  arms.visible=playerAlive;
+  knife.visible=playerAlive&&weapon===3;
+}
+function setWeapon(n){
+  n=Number(n);
+  if(!weaponDefs[n])return;
+  // Switching slots never removes a purchased weapon or grants ownership.
+  if(!aimLabActive&&n!==3&&!ownedWeapons.has(n)){
+    notify('СНАЧАЛА КУПИ ОРУЖИЕ В МАГАЗИНЕ · B');
+    return;
+  }
+  if(weapon!==n&&matchActive)playSound(n===2?'draw_usp':'weapon_switch',.45);
+  saveActiveWeaponAmmo();
+  weapon=n;reloading=false;reloadToken++;if(n!==8)setAwpScope(false);
+  if(n!==3){
+    const def=weaponDefs[n];
+    if(!ammoPools[n])ammoPools[n]={ammo:def.mag,reserve:def.reserve};
+    ammo=ammoPools[n].ammo;
+    reserve=ammoPools[n].reserve;
+  }else{
+    ammo=0;reserve=0;
+  }
+  syncWeaponModels();
+  if(!aimLabActive)window.fableOnlineSend?.({type:'action',action:'weapon',weapon:n});
+  hudUpdate();
+}
+function reload(){
+  const def=weaponDefs[weapon];
+  if(weapon===3||reloading||ammo>=def.mag||reserve<=0||!matchActive)return;
+  reloading=true;const token=++reloadToken;window.fableOnlineSend?.({type:'action',action:'reload',weapon});notify('ПЕРЕЗАРЯДКА');
+  const reloadSounds={1:'reload_ak',4:'reload_glock',5:'reload_deagle',6:'reload_ump45',7:'reload_m4a1s',10:'reload_p90'};
+  const reloadSound=reloadSounds[weapon];
+  if(reloadSound)playSound(reloadSound,.75);
+  setTimeout(()=>{
+    if(token!==reloadToken)return;
+    const count=Math.min(def.mag-ammo,reserve);ammo+=count;reserve-=count;saveActiveWeaponAmmo();reloading=false;hudUpdate();
+  },def.reload);
+}
+function collides(x,z,r=.38){
+  const mapScale=selectedMap==='sandstone'?.78:1;
+  const boundX=selectedMap==='urban'?47.2:38.2*mapScale,boundZ=selectedMap==='urban'?47.2:37.2*mapScale;
+  const minX=-boundX,maxX=boundX,minZ=-boundZ,maxZ=boundZ;
+  if(x<minX+r||x>maxX-r||z<minZ+r||z>maxZ-r)return true;
+  return solids.some(s=>x+r>s.minX&&x-r<s.maxX&&z+r>s.minZ&&z-r<s.maxZ);
+}
+function findBotPath(sx,sz,tx,tz){
+  const cell=1.6,min=-48,count=60,total=count*count;
+  const index=(x,z)=>z*count+x;
+  const coord=(v)=>min+(v+.5)*cell;
+  const sxg=Math.max(0,Math.min(count-1,Math.floor((sx-min)/cell)));
+  const szg=Math.max(0,Math.min(count-1,Math.floor((sz-min)/cell)));
+  const start=index(sxg,szg),parent=new Int32Array(total);parent.fill(-2);
+  const queue=new Int32Array(total);let head=0,tail=0,goal=-1;
+  queue[tail++]=start;parent[start]=-1;
+  const dirs=[[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[1,-1],[-1,1],[1,1]];
+  while(head<tail){
+    const cur=queue[head++],cx=cur%count,cz=Math.floor(cur/count),wx=coord(cx),wz=coord(cz);
+    if(Math.hypot(wx-tx,wz-tz)<=2.35){goal=cur;break;}
+    for(const [ox,oz] of dirs){
+      const nx=cx+ox,nz=cz+oz;if(nx<0||nz<0||nx>=count||nz>=count)continue;
+      const ni=index(nx,nz);if(parent[ni]!==-2)continue;
+      const px=coord(nx),pz=coord(nz);
+      if(collides(px,pz,.43))continue;
+      if(ox&&oz&&(collides(coord(cx+ox),wz,.43)||collides(wx,coord(cz+oz),.43)))continue;
+      parent[ni]=cur;queue[tail++]=ni;
+    }
+  }
+  if(goal<0)return [];
+  const route=[];for(let at=goal;at!==start&&at>=0;at=parent[at])route.push({x:coord(at%count),z:coord(Math.floor(at/count))});
+  route.reverse();return route;
+}
+function respawnPlayer(){
+  const occupied=bots.filter(b=>b.alive&&b.team===playerTeam).map(b=>({x:b.root.position.x,z:b.root.position.z}));
+  const p=chooseSpawn(playerTeam,null,occupied);camera.position.set(p[0],playerSpawnY(p[0],p[1]),p[1]);velocityY=0;grounded=true;health=100;armor=0;
+  playerInvulnerableUntil=performance.now()+2200;hudUpdate();notify('ВОЗРОЖДЕНИЕ');
+}
+function damagePlayer(amount,killerId=null){
+  if(!playerAlive||performance.now()<playerInvulnerableUntil||!matchActive)return;
+  playSound('player_hit',.65);
+  const absorbed=Math.min(armor,amount*.65);
+  armor=Math.round(Math.max(0,armor-absorbed));
+  health=Math.round(Math.max(0,health-(amount-absorbed)));hudUpdate();
+  if(health===0){
+    deaths++;playerAlive=false;spectatorMode=true;
+    playSound('player_death',.55);
+    gun.visible=false;arms.visible=false;knife.visible=false;
+    spectatorBot=bots.find(b=>b.alive&&b.team===playerTeam)||null;
+    notify('ВЫ УБИТЫ — РЕЖИМ НАБЛЮДАТЕЛЯ');
+    window.fableOnlineSend?.({type:'death',killerId});
+    hudUpdate();
+  }
+}
+function killBot(bot){
+  if(!bot.alive)return;bot.alive=false;scene.remove(bot.root);kills++;money+=300;hudUpdate();
+  notify('УБИЙСТВО · +$300');
+  addKillFeed('ВЫ',weaponDefs[weapon]?.name||'AK-47');
+  notify('ПРОТИВНИК УСТРАНЁН');
+  bot.nextRespawn=Infinity;
+}
+function clearShot(from,to){
+  // Проверяем отрезок выстрела по реальным мировым границам всех твёрдых
+  // объектов карты. Box3 учитывает масштаб mapRoot и не зависит от Raycaster.
+  const delta=new THREE.Vector3().subVectors(to,from);
+  const distance=delta.length();
+  if(distance<0.05)return true;
+  const ray=new THREE.Ray(from,delta.multiplyScalar(1/distance));
+  const box=new THREE.Box3();
+  const hitPoint=new THREE.Vector3();
+  for(const solid of solids){
+    const mesh=solid.mesh;
+    mesh.updateWorldMatrix(true,false);
+    box.setFromObject(mesh);
+    if(!box.isEmpty()&&ray.intersectBox(box,hitPoint)){
+      const hitDistance=from.distanceTo(hitPoint);
+      // Не считаем касание самой цели/последних сантиметров препятствием.
+      if(hitDistance>0.08&&hitDistance<distance-0.18)return false;
+    }
+  }
+  return true;
+}
+function shoot(){
+  if((!controls.isLocked&&!touchControlsActive)||!matchActive||matchEnded||!playerAlive||roundFreezeSeconds>0)return;
+  if(aimLabActive){aimLabShoot();return;}
+  const now=performance.now(),def=weaponDefs[weapon];
+  if(now-lastShot<def.delay||reloading)return;
+  lastShot=now;
+  window.fableOnlineSend?.({type:'action',action:'fire'});
+  if(weapon!==3){
+    const rifle=[1,6,7,9,10].includes(weapon),sniper=weapon===8,heavy=weapon===5;
+    recoilKick=Math.min(recoilKick+(sniper?.11:rifle?.075:heavy?.085:.035),.30);
+    recoilSide+=(Math.random()-.5)*(rifle?.035:heavy?.028:.014);
+    recoilRoll+=(Math.random()-.5)*.018;
+    cameraRecoil=Math.min(cameraRecoil+(sniper?.028:rifle?.014:heavy?.018:.006),.16);
+    shotBloom=Math.min(shotBloom+(sniper?.0004:rifle?.0032:heavy?.004:.0012),.025);
+  }
+  if(weapon===3){
+    playSound('knife_swing',.65);
+    const candidates=bots.filter(b=>b.alive&&b.team===enemyTeam);
+    const target=candidates.map(b=>({b,d:camera.position.distanceTo(b.root.position)})).filter(o=>o.d<2.7).sort((a,b)=>a.d-b.d)[0];
+    if(target){target.b.hp=Math.max(0,target.b.hp-GAME_DAMAGE);if(target.b.hp<=0)killBot(target.b);else notify('ПОПАДАНИЕ');}else notify('СЛИШКОМ ДАЛЕКО');
+    knife.rotation.x=-.8;setTimeout(()=>knife.rotation.x=0,130);return;
+  }
+  if(ammo<=0){notify('НЕТ ПАТРОНОВ — НАЖМИ R');return;}
+  const shotSounds={1:'gunshot_ak',2:'gunshot_usp',4:'gunshot_glock',5:'gunshot_deagle',6:'gunshot_ump45',7:'gunshot_m4a1s',10:'gunshot_p90'};
+  const shotSound=shotSounds[weapon];
+  if(shotSound)playSound(shotSound,.72);
+  ammo--;saveActiveWeaponAmmo();hudUpdate();
+  const airbornePenalty=grounded?0:0.03;
+  const spread=def.spread+shotBloom+airbornePenalty;
+  // Randomized shot dispersion grows during sustained fire and settles after a pause.
+  raycaster.setFromCamera(new THREE.Vector2((Math.random()-.5)*spread,(Math.random()-.5)*spread),camera);
+  raycaster.far=140;
+  const parts=[];for(const b of bots)if(b.alive)b.root.traverse(o=>{if(o.isMesh)parts.push(o);});
+  const remoteParts=[];for(const remote of remotePlayers.values())remote.root.traverse(o=>{if(o.isMesh)remoteParts.push(o);});
+  const hits=raycaster.intersectObjects([...parts,...remoteParts,...solids.map(s=>s.mesh)],false);
+  const tracerStart=raycaster.ray.origin.clone();
+  const tracerEnd=hits.length?hits[0].point.clone():tracerStart.clone().add(raycaster.ray.direction.clone().multiplyScalar(140));
+  spawnTracer(tracerStart,tracerEnd,0xffd36a);
+  if(hits.length){
+    const hit=hits[0];
+    const remoteTarget=hit.object.userData.playerId;
+    if(remoteTarget&&remoteTarget!==window.fableOnlinePlayerId){
+      const zone=hit.object===remotePlayers.get(remoteTarget)?.root.children[1]?'head':'body';
+      const damage=weapon===8?100:Math.max(1,Math.round(GAME_DAMAGE*(zone==='head'?2:1)));
+      window.fableOnlineSend?.({type:'action',action:'hit',targetId:remoteTarget,damage,weapon,zone});
+      notify('ПОПАДАНИЕ ПО ИГРОКУ');
+    }
+    const bot=bots.find(b=>b.alive&&b.root.getObjectById(hit.object.id));
+    if(bot){
+      if(bot.team===playerTeam){}
+      else {
+        const zone=hit.object.userData.hitZone||'body';
+        if(zone==='head')playSound('headshot',.32);
+        const zoneMultiplier=zone==='head'?3:zone==='legs'?.75:1;
+        // Все виды оружия используют одинаковый базовый урон; зона попадания даёт общий множитель.
+        const dealt=weapon===8?100:Math.max(1,Math.round(GAME_DAMAGE*zoneMultiplier));
+        bot.hp=Math.max(0,bot.hp-dealt);
+        if(bot.hp<=0)killBot(bot);
+      }
+    }
+  }
+  // Recoil moves the weapon model only; camera orientation remains controlled by mouse input.
+}
+async function startMatch(){
+  if((selectedMap==='custom'||selectedMap==='dust2')){
+    try{notify(selectedMap==='dust2'?'ЗАГРУЗКА CS DUST 2…':'ЗАГРУЗКА ПОЛЬЗОВАТЕЛЬСКОЙ КАРТЫ…');await loadCustomMap();}
+    catch(error){console.error(error);notify('ОШИБКА КАРТЫ: '+error.message);throw error;}
+  }
+  setLoop('menu_music',false);
+  aimLabActive=selectedMap==='aimlab';aimLabShots=0;aimLabHits=0;aimLabLastShot=0;aimLabWeaponIndex=0;
+  kills=0;deaths=0;health=100;armor=0;money=800;buySeconds=aimLabActive?0:15;roundFreezeSeconds=aimLabActive?0:6;hasHelmet=false;resetRoundAmmo(true);setWeapon(aimLabActive?1:2);playerAlive=true;spectatorMode=false;spectatorBot=null;gun.visible=!aimLabActive&&weapon!==3;arms.visible=!aimLabActive;knife.visible=!aimLabActive&&weapon===3;matchSeconds=aimLabActive?3600:100;matchEnded=false;matchActive=true;roundNumber=1;roundsBlue=0;roundsRed=0;
+  camera.rotation.order='YXZ';camera.rotation.set(0,0,0,'YXZ');recoilKick=0;recoilSide=0;recoilRoll=0;cameraRecoil=0;appliedCameraRecoil=0;shotBloom=0;
+  const p=assignRoundSpawns();camera.position.set(p[0],1.7,p[1]);hudUpdate();playSound('round_start',.8);
+  if(aimLabActive){createAimLabPanel();for(const t of aimLabTargets)resetAimLabTarget(t);notify('AIM LAB · ПОПАДАЙ ПО СВЕТЯЩИМСЯ СФЕРАМ');}else{clearAimLabPanel();notify('ЗАКУПКА · СТАРТ ЧЕРЕЗ 6 СЕКУНД');}
+  menu.style.display='none';hud.style.display='block';enterGameplay();
+}
+window.rebornStartMatch=startMatch;
+function onlineApplyRoundEnd(data){
+  if(!isOnlineMatch||!matchActive)return;
+  matchActive=false;onlineTimeoutSent=false;roundsBlue=Number(data.score?.CT)||0;roundsRed=Number(data.score?.T)||0;
+  hudUpdate();playSound('round_lose',.65);notify(data.winner?(data.winner===(playerTeam==='blue'?'CT':'T')?'РАУНД ЗА ВАМИ':'РАУНД ЗА ПРОТИВНИКОМ'):'НИЧЬЯ В РАУНДЕ');
+  if(roundsBlue>=13||roundsRed>=13){endMatch(playerTeam==='blue'?roundsBlue>roundsRed:roundsRed>roundsBlue);return;}
+  if(window.fableOnlineIsHost)setTimeout(()=>window.fableOnlineSend?.({type:'next_round'}),2300);
+}
+function onlineApplyRoundStart(data){
+  if(!isOnlineMatch)return;
+  roundNumber=Number(data.round)||roundNumber+1;roundsBlue=Number(data.score?.CT)||0;roundsRed=Number(data.score?.T)||0;
+  health=100;armor=0;buySeconds=15;roundFreezeSeconds=6;matchSeconds=100;playerAlive=true;spectatorMode=false;spectatorBot=null;onlineTimeoutSent=false;
+  resetRoundAmmo();setWeapon(weapon);gun.visible=weapon!==3;arms.visible=true;knife.visible=weapon===3;
+  const p=assignRoundSpawns();camera.position.set(p[0],1.7,p[1]);playerInvulnerableUntil=performance.now()+1800;matchActive=true;matchEnded=false;hudUpdate();enterGameplay();notify('РАУНД '+roundNumber+' · ЗАКУПКА');
+}
+window.rebornOnlineRoundEnd=onlineApplyRoundEnd;window.rebornOnlineRoundStart=onlineApplyRoundStart;
+function endRound(won){
+  if(isOnlineMatch||!matchActive||matchEnded)return;matchActive=false;
+  if(won){if(playerTeam==='blue')roundsBlue++;else roundsRed++;}else{if(playerTeam==='blue')roundsRed++;else roundsBlue++;}
+  const roundReward=won?2300:1400;money+=roundReward;
+  hudUpdate();playSound(won?'round_win':'round_lose',.8);notify((won?'РАУНД ЗА ВАМИ':'РАУНД ЗА ПРОТИВНИКОМ')+' · +$'+roundReward);
+  if(roundsBlue>=13||roundsRed>=13){endMatch(playerTeam==='blue'?roundsBlue>roundsRed:roundsRed>roundsBlue);return;}
+  roundNumber++;setTimeout(()=>{if(matchEnded)return;health=100;armor=0;buySeconds=15;roundFreezeSeconds=6;resetRoundAmmo();setWeapon(weapon);playerAlive=true;spectatorMode=false;spectatorBot=null;gun.visible=weapon!==3;arms.visible=true;knife.visible=weapon===3;kills=0;matchSeconds=100;const p=assignRoundSpawns();camera.position.set(p[0],1.7,p[1]);playerInvulnerableUntil=performance.now()+1800;matchActive=true;hudUpdate();enterGameplay();notify('ЗАКУПКА · СТАРТ ЧЕРЕЗ 6 СЕКУНД');},2200);
+}
+function endMatch(won){
+  if(matchEnded)return;matchEnded=true;matchActive=false;clearAimLabPanel();playSound(won?'round_win':'round_lose',.9);notify(won?'ПОБЕДА В МАТЧЕ':'ПОРАЖЕНИЕ');
+  setTimeout(()=>{controls.unlock();setLoop('menu_music',true,.35);menu.style.display='grid';$('#menuTitle').textContent=won?'ПОБЕДА':'МАТЧ ОКОНЧЕН';$('#menuText').textContent='Результат: '+kills+' фрагов · '+deaths+' смертей. Нажми, чтобы сыграть ещё раз.';},1200);
+}
+function openExitConfirm(){
+  if(!matchActive||matchEnded||exitConfirmOpen)return;
+  exitConfirmOpen=true;pauseMenuOpen=true;mouseFireHeld=false;touchFireHeld=false;
+  move.forward=move.back=move.left=move.right=move.shift=move.crouch=false;
+  const dialog=$('#exitConfirm');dialog.classList.add('visible');dialog.setAttribute('aria-hidden','false');
+  if(controls.isLocked)controls.unlock();
+}
+function closeExitConfirm(){
+  if(!exitConfirmOpen)return;
+  exitConfirmOpen=false;pauseMenuOpen=false;
+  const dialog=$('#exitConfirm');dialog.classList.remove('visible');dialog.setAttribute('aria-hidden','true');
+  if(matchActive&&!matchEnded&&playerAlive)enterGameplay();
+}
+function confirmExitMatch(){
+  exitConfirmOpen=false;pauseMenuOpen=false;matchActive=false;matchEnded=true;clearAimLabPanel();buyMenuOpen=false;
+  $('#exitConfirm').classList.remove('visible');$('#exitConfirm').setAttribute('aria-hidden','true');
+  $('#buyMenu').classList.remove('open');$('#buyMenu').setAttribute('aria-hidden','true');
+  controls.unlock();setLoop('menu_music',true,.35);hud.style.display='none';menu.style.display='grid';
+  $('#menuTitle').innerHTML='МАТЧ <em>ЗАВЕРШЁН</em>';
+  $('#menuText').textContent='Ты покинул матч. Нажми «Играть», чтобы начать новый.';
+  
+}
+$('#exitContinue').addEventListener('click',closeExitConfirm);
+$('#exitLeave').addEventListener('click',confirmExitMatch);
+$('#pauseSettings').addEventListener('click',()=>{
+  const modal=$('#settingsModal');
+  modal.classList.add('visible');modal.setAttribute('aria-hidden','false');
+});
+
+controls.addEventListener('lock',()=>{setLoop('menu_music',false);menu.style.display='none';hud.style.display='block';});
+controls.addEventListener('unlock',()=>{setLoop('footsteps',false);if(buyMenuOpen||exitConfirmOpen)return;if(!matchEnded&&!matchActive){leaveGameplayTouchUI();setLoop('menu_music',true,.35);menu.style.display='grid';hud.style.display='none';}});
+addEventListener('keydown',e=>{
+  if(e.code==='F6'){if(!e.repeat)toggleSpawnEditor();return;}
+  if(spawnEditorActive)return;
+  if(e.code==='KeyW')move.forward=true;if(e.code==='KeyS')move.back=true;
+  if(e.code==='KeyA')move.left=true;if(e.code==='KeyD')move.right=true;
+  if(e.code==='ShiftLeft'||e.code==='ShiftRight')move.shift=true;
+  if(e.code==='KeyC')move.crouch=true;
+  if(e.code==='Space'&&grounded&&controls.isLocked&&roundFreezeSeconds<=0){playSound('jump',.55);velocityY=6.2;grounded=false;}
+  if(e.code==='KeyB'){if(buyMenuOpen)closeBuyMenu();else openBuyMenu();return;}
+  if(e.code==='Escape'&&buyMenuOpen){e.preventDefault();closeBuyMenu();return;}
+  if(e.code==='Escape'&&matchActive&&!matchEnded){e.preventDefault();e.stopImmediatePropagation();openExitConfirm();return;}
+  if(e.code==='KeyR')reload();
+  if(e.code==='KeyF'&&controls.isLocked&&matchActive&&playerAlive&&!buyMenuOpen&&inspectTimer<=0)inspectTimer=1.15;
+  if(e.code==='Digit1')setWeapon(1);
+  if(e.code==='Digit2')setWeapon(2);if(e.code==='Digit3')setWeapon(3);
+  if(e.code==='Digit4')setWeapon(4);if(e.code==='Digit5')setWeapon(5);
+  if(e.code==='Digit6')setWeapon(6);if(e.code==='Digit7')setWeapon(7);if(e.code==='Digit8')setWeapon(8);
+  if(e.code==='Digit9')setWeapon(9);if(e.code==='Digit0')setWeapon(10);
+});
+addEventListener('keyup',e=>{
+  if(e.code==='KeyW')move.forward=false;if(e.code==='KeyS')move.back=false;
+  if(e.code==='KeyA')move.left=false;if(e.code==='KeyD')move.right=false;
+  if(e.code==='ShiftLeft'||e.code==='ShiftRight')move.shift=false;
+  if(e.code==='KeyC')move.crouch=false;
+});
+addEventListener('mousedown',e=>{
+  if(e.button===2){if(weapon===8)setAwpScope(true);return;}
+  if(e.button!==0)return;
+  mouseFireHeld=true;
+  shoot();
+});
+addEventListener('mouseup',e=>{if(e.button===0)mouseFireHeld=false;if(e.button===2)setAwpScope(false);});
+addEventListener('blur',()=>{mouseFireHeld=false;});
+document.addEventListener('pointerlockchange',()=>{if(!controls.isLocked)mouseFireHeld=false;});
+function updateBots(dt,now){
+  if(roundFreezeSeconds>0)return;
+  const living=bots.filter(b=>b.alive);
+  // Solid body separation: resolve overlap several times before AI movement.
+  const bodyGap=1.02;
+  for(let pass=0;pass<3;pass++){
+    for(let i=0;i<living.length;i++)for(let j=i+1;j<living.length;j++){
+      const a=living[i].root.position,b=living[j].root.position;
+      let dx=b.x-a.x,dz=b.z-a.z,d=Math.hypot(dx,dz);
+      if(d>=bodyGap)continue;
+      if(d<.001){dx=(i%2?1:-1);dz=(j%2?1:-1);d=Math.hypot(dx,dz);}
+      const overlap=bodyGap-d,ux=dx/d,uz=dz/d;
+      const ax=a.x-ux*overlap*.5,az=a.z-uz*overlap*.5;
+      const bx=b.x+ux*overlap*.5,bz=b.z+uz*overlap*.5;
+      const canA=!collides(ax,az,.42),canB=!collides(bx,bz,.42);
+      if(canA&&canB){a.x=ax;a.z=az;b.x=bx;b.z=bz;}
+      else if(canA){a.x-=ux*overlap;a.z-=uz*overlap;}
+      else if(canB){b.x+=ux*overlap;b.z+=uz*overlap;}
+    }
+  }
+  for(const bot of bots){
+    if(!bot.alive)continue;
+    const pos=bot.root.position;
+    let target=null,dist=Infinity;
+    if(bot.team!==playerTeam){
+      if(playerAlive){
+        target={position:camera.position,isPlayer:true};
+        dist=Math.hypot(camera.position.x-pos.x,camera.position.z-pos.z);
+      }
+      for(const ally of living){
+        if(!ally.alive||ally.team!==playerTeam)continue;
+        const d=Math.hypot(ally.root.position.x-pos.x,ally.root.position.z-pos.z);
+        if(d<dist){dist=d;target={position:ally.root.position,bot:ally};}
+      }
+    }else{
+      // CT teammates hunt only red-team bots; never treat the player as an enemy or follow target.
+      for(const enemy of living){
+        if(enemy===bot||!enemy.alive||enemy.team===bot.team)continue;
+        const d=Math.hypot(enemy.root.position.x-pos.x,enemy.root.position.z-pos.z);
+        if(d<dist){dist=d;target={position:enemy.root.position,bot:enemy};}
+      }
+    }
+    // Цель каждый кадр выбирается по ближайшему противнику; фиксированных маршрутных точек нет.
+    bot.phase+=dt*7;
+    const combatRange=40;
+    const movingBot=dist>combatRange;
+    if(bot.mixer){bot.mixer.update(dt);setTeamCharacterAnimation(bot,movingBot?'run':'idle');}
+    const stride=movingBot?Math.sin(bot.phase)*.52:0;
+    bot.legs[0].rotation.x=stride;bot.legs[1].rotation.x=-stride;
+    bot.feet[0].rotation.x=-stride*.42;bot.feet[1].rotation.x=stride*.42;
+    bot.arms[0].rotation.x=-stride*.48;bot.arms[1].rotation.x=stride*.48;
+    bot.torso.position.y=1.28+(movingBot?Math.abs(Math.sin(bot.phase*2))*.035:0);
+    bot.chest.position.y=1.42+(movingBot?Math.abs(Math.sin(bot.phase*2))*.035:0);
+    bot.head.position.y=1.88+(movingBot?Math.abs(Math.sin(bot.phase*2))*.035:0);
+    if(!target)continue;
+    const dx=target.position.x-pos.x,dz=target.position.z-pos.z,d=Math.hypot(dx,dz);
+    // Rebuild a compact grid route when needed; target motion alone does not force a full search every frame.
+    if(now>bot.pathAt||!bot.path.length||!bot.pathTarget||Math.hypot(target.position.x-bot.pathTarget.x,target.position.z-bot.pathTarget.z)>2.2){
+      bot.path=findBotPath(pos.x,pos.z,target.position.x,target.position.z);
+      bot.pathTarget={x:target.position.x,z:target.position.z};bot.pathCursor=0;bot.pathAt=now+620+(bot.index%4)*75;
+    }
+    while(bot.pathCursor<bot.path.length&&Math.hypot(bot.path[bot.pathCursor].x-pos.x,bot.path[bot.pathCursor].z-pos.z)<1.05)bot.pathCursor++;
+    const waypoint=bot.path[bot.pathCursor]||target.position;
+    const moveDx=waypoint.x-pos.x,moveDz=waypoint.z-pos.z;
+    bot.root.rotation.y=Math.atan2(dx,dz);
+    const muzzle=pos.clone().add(new THREE.Vector3(Math.sin(bot.root.rotation.y)*.48,1.55,Math.cos(bot.root.rotation.y)*.48));
+    const aim=target.position.clone?target.position.clone():new THREE.Vector3(target.position.x,1.25,target.position.z);
+    aim.y=target.isPlayer?camera.position.y:1.25;
+    const hasSight=clearShot(muzzle,aim);
+    if(d>combatRange||!hasSight){
+      const waypointDistance=Math.hypot(moveDx,moveDz);
+      const step=Math.min(4.6*dt,Math.max(.12,waypointDistance-.48));
+      const baseAngle=Math.atan2(moveDx,moveDz);
+      if(now>(bot.nextThink||0)){
+        bot.nextThink=now+850+Math.random()*900;
+        bot.pathBias=Math.random()<.5?-1:1;
+      }
+      // Бот сам выбирает направление обхода: проверяет несколько углов,
+      // избегает стен и союзников, но продолжает двигаться к выбранному врагу.
+      const bias=bot.pathBias||1;
+      const offsets=[0,bias*.42,-bias*.42,bias*.88,-bias*.88,bias*1.35,-bias*1.35,bias*2.05,-bias*2.05,bias*2.7,-bias*2.7,Math.PI];
+      let best=null,bestScore=Infinity;
+      for(const offset of offsets){
+        const angle=baseAngle+offset;
+        const vx=Math.sin(angle),vz=Math.cos(angle);
+        const nx=pos.x+vx*step,nz=pos.z+vz*step;
+        if(collides(nx,nz,.38))continue;
+        let crowdPenalty=0,blocked=false;
+        for(const other of living){
+          if(other===bot||!other.alive)continue;
+          const od=Math.hypot(nx-other.root.position.x,nz-other.root.position.z);
+          const current=Math.hypot(pos.x-other.root.position.x,pos.z-other.root.position.z);
+          if(od<1.02&&(current>=1.02||od<current-.005)){blocked=true;break;}
+          if(od<1.35)crowdPenalty+=(1.35-od)*1.8;
+        }
+        if(blocked)continue;
+        const remaining=Math.hypot(waypoint.x-nx,waypoint.z-nz);
+        const score=remaining+Math.abs(offset)*.38+crowdPenalty+Math.random()*.035;
+        if(score<bestScore){bestScore=score;best=[nx,nz];}
+      }
+      if(best){pos.x=best[0];pos.z=best[1];}
+      else{
+        bot.path=[];bot.pathAt=0;bot.pathBias=-(bot.pathBias||1);
+        const angle=baseAngle+(bot.pathBias||1)*Math.PI/2;
+        const nx=pos.x+Math.sin(angle)*step,nz=pos.z+Math.cos(angle)*step;
+        const teammateClear=living.every(other=>other===bot||!other.alive||Math.hypot(nx-other.root.position.x,nz-other.root.position.z)>=1.02);
+        if(!collides(nx,nz,.42)&&teammateClear)pos.set(nx,0,nz);
+      }
+      const moved=Math.hypot(pos.x-bot.lastX,pos.z-bot.lastZ);
+      if(moved<.025)bot.stuckTime=(bot.stuckTime||0)+dt;else bot.stuckTime=0;
+      bot.lastX=pos.x;bot.lastZ=pos.z;
+      if(bot.stuckTime>.72){bot.path=[];bot.pathAt=0;bot.pathCursor=0;bot.pathBias=-(bot.pathBias||1);bot.stuckTime=0;bot.nextThink=0;}
+    }else if(hasSight&&now>bot.nextShot){
+      bot.nextShot=now+(bot.team==='blue'?520:560)+Math.random()*260;
+      const hitChance=Math.max(.24,Math.min(.72,.76-d*.012));
+      const hit=Math.random()<hitChance;
+      const missSpread=hit?0:Math.max(.7,d*.075);
+      const tracerEnd=aim.clone();
+      if(!hit){
+        tracerEnd.x+=(Math.random()-.5)*missSpread*2;
+        tracerEnd.y+=(Math.random()-.5)*missSpread*.65;
+        tracerEnd.z+=(Math.random()-.5)*missSpread*2;
+      }
+      spawnTracer(muzzle,tracerEnd,bot.team==='blue'?0x62c8ff:0xff694f);
+      playSound('gunshot_ak',.22);
+      if(hit&&target.isPlayer&&bot.team===enemyTeam)damagePlayer(GAME_DAMAGE);
+      else if(hit&&target.bot&&target.bot.alive){
+        target.bot.hp=Math.max(0,target.bot.hp-GAME_DAMAGE);
+        if(target.bot.hp<=0){
+          target.bot.alive=false;scene.remove(target.bot.root);target.bot.nextRespawn=Infinity;
+          addKillFeed(bot.team==='blue'?'СОЮЗНИК':'ПРОТИВНИК',bot.weaponName);
+        }
+      }
+    }
+  }
+  // A dead player spectates a surviving CT teammate until the round is decided.
+  if(spectatorMode){
+    if(!spectatorBot||!spectatorBot.alive)spectatorBot=bots.find(b=>b.alive&&b.team===playerTeam)||null;
+    if(spectatorBot){
+      const p=spectatorBot.root.position, a=spectatorBot.root.rotation.y;
+      camera.position.set(p.x-Math.sin(a)*3.2,2.25,p.z-Math.cos(a)*3.2);
+      camera.lookAt(p.x,1.35,p.z);
+    }
+  }
+  const alliesAlive=bots.some(b=>b.alive&&b.team===playerTeam);
+  const enemiesAlive=bots.some(b=>b.alive&&b.team===enemyTeam);
+  if(!enemiesAlive)endRound(true);
+  else if(!alliesAlive&&!playerAlive)endRound(false);
+}
+let previous=performance.now(),hudClock=0;
+function animate(now){
+  requestAnimationFrame(animate);
+  const dt=Math.min((now-previous)/1000,.04);previous=now;
+  if(pauseMenuOpen){renderer.render(scene,camera);return;}
+  updateOnlinePlayers(dt,now);
+  onlineStateClock+=dt;
+  if(onlineStateClock>=.08){
+    onlineStateClock=0;
+    if(matchActive&&!matchEnded&&playerAlive&&!aimLabActive){
+      window.fableOnlineSend?.({type:'state',x:camera.position.x,y:camera.position.y,z:camera.position.z,yaw:camera.rotation.y,pitch:camera.rotation.x,moving:move.forward||move.back||move.left||move.right,eyeHeight:move.crouch?1.12:1.7,crouching:move.crouch,grounded,weapon,health,armor,ammo,reserve,alive:playerAlive});
+    }
+  }
+  if(matchActive&&roundFreezeSeconds>0){
+    roundFreezeSeconds=Math.max(0,roundFreezeSeconds-dt);
+    buySeconds=Math.max(0,buySeconds-dt);
+    if(buyMenuOpen)$('#buyTimer').textContent=formatTime(buySeconds);
+    if(roundFreezeSeconds===0){notify('БОЙ НАЧАЛСЯ');}
+  }else if(matchActive&&buySeconds>0){buySeconds=Math.max(0,buySeconds-dt);if(buyMenuOpen)$('#buyTimer').textContent=formatTime(buySeconds);}
+  if(matchActive&&buySeconds<=0&&buyMenuOpen){closeBuyMenu();notify('ВРЕМЯ ПОКУПКИ ЗАКОНЧИЛОСЬ');}
+  if(aimLabActive&&matchActive&&!matchEnded)updateAimLabTargets(now);
+  if(!spawnEditorActive&&(controls.isLocked||touchControlsActive)&&matchActive&&!matchEnded&&roundFreezeSeconds<=0){
+    const forward=Number(move.forward)-Number(move.back),side=Number(move.right)-Number(move.left);
+    const movingInput=forward!==0||side!==0;
+    const targetMoveBlend=playerAlive&&movingInput?1:0;
+    playerMoveBlend+=(targetMoveBlend-playerMoveBlend)*Math.min(1,dt*(targetMoveBlend?10:7));
+    const speed=(move.crouch?3.1:(move.shift?7.8:5.2))*dt;
+    const len=Math.hypot(forward,side)||1;
+    if(playerAlive){
+      const oldX=camera.position.x,oldZ=camera.position.z;
+      const moving=movingInput;
+      setLoop('footsteps',moving,.32);
+      if(forward)controls.moveForward(forward/len*speed);
+      if(side)controls.moveRight(side/len*speed);
+      if(collides(camera.position.x,oldZ))camera.position.x=oldX;
+      if(collides(camera.position.x,camera.position.z))camera.position.z=oldZ;
+      velocityY-=16*dt;camera.position.y+=velocityY*dt;
+      const floorEye=((selectedMap==='custom'||selectedMap==='dust2')||selectedMap==='dust2'?customMapGroundY(camera.position.x,camera.position.z):0)+(move.crouch?1.12:1.7);
+      if(camera.position.y<floorEye){camera.position.y=floorEye;velocityY=0;grounded=true;}
+      if(grounded)camera.position.y+=(floorEye-camera.position.y)*Math.min(1,dt*16);
+      if(grounded&&moving)playerWalkPhase+=dt*(move.shift?13:move.crouch?6:9);
+      playerStrafeLean+=(side*.035-playerStrafeLean)*Math.min(1,dt*8);
+    }
+    if((mouseFireHeld||touchFireHeld)&&playerAlive)shoot();
+    if(!playerAlive||(!forward&&!side))setLoop('footsteps',false);
+    if(!aimLabActive)updateBots(dt,now);matchSeconds-=dt;
+    if(matchSeconds<=0){if(aimLabActive){matchSeconds=3600;}else if(isOnlineMatch){if(window.fableOnlineIsHost&&!onlineTimeoutSent){onlineTimeoutSent=true;window.fableOnlineSend?.({type:'round_timeout'});}}else endRound(bots.filter(b=>b.alive&&b.team===playerTeam).length+(playerAlive?1:0)>bots.filter(b=>b.alive&&b.team===enemyTeam).length);}
+    // Weapon sway is cosmetic; the camera is never rotated by the firing animation.
+    recoilKick=Math.max(0,recoilKick-dt*(weapon===1?1.15:1.7));
+    recoilSide*=Math.max(0,1-dt*9);recoilRoll*=Math.max(0,1-dt*10);
+    cameraRecoil=Math.max(0,cameraRecoil-dt*.055);shotBloom=Math.max(0,shotBloom-dt*.012);
+    const recoilDelta=cameraRecoil-appliedCameraRecoil;
+    camera.rotation.x=clamp(camera.rotation.x+recoilDelta,-1.35,1.35);appliedCameraRecoil=cameraRecoil;
+    const walkWave=Math.sin(playerWalkPhase),walkDouble=Math.sin(playerWalkPhase*2);
+    const moveBob=playerMoveBlend*(move.crouch ? .012 : .026);
+    const jumpOffset=grounded?0:clamp((camera.position.y-(move.crouch?1.12:1.7))*.035,-.035,.045);
+    gun.position.y=-.12+walkDouble*moveBob*.55+Math.sin(now*.004)*.002-recoilKick*.62-jumpOffset;
+    gun.position.z=recoilKick*.9+Math.abs(walkWave)*playerMoveBlend*.025;
+    gun.position.x=.1+walkWave*moveBob*.45+recoilSide;
+    gun.rotation.x=-recoilKick*1.35+walkDouble*playerMoveBlend*.018;
+    gun.rotation.y=walkWave*playerMoveBlend*.018;
+    gun.rotation.z=recoilRoll-playerStrafeLean*.42+walkWave*playerMoveBlend*.012;
+    arms.position.set(playerStrafeLean*.18,move.crouch?-.10:0,Math.abs(walkWave)*playerMoveBlend*.018);
+    arms.rotation.set(walkDouble*playerMoveBlend*.012,-playerStrafeLean*.18,playerStrafeLean*.65+walkWave*playerMoveBlend*.012);
+    if(inspectTimer>0){
+      inspectTimer=Math.max(0,inspectTimer-dt);
+      const p=1-inspectTimer/1.15;
+      const wave=Math.sin(Math.PI*p);
+      if(weapon===3){
+        knife.rotation.y=wave*.72;
+        knife.rotation.x=-wave*.38;
+        knife.position.y=wave*.12;
+      }else{
+        gun.rotation.y=wave*.62;
+        gun.rotation.x+=wave*.18;
+        gun.rotation.z+=wave*.12;
+        gun.position.x+=wave*.22;
+        gun.position.y+=wave*.10;
+        gun.position.z-=wave*.18;
+      }
+    }else{
+      knife.rotation.set(0,0,0);
+      knife.position.y=0;
+      gun.rotation.y=0;
+    }
+    hudClock+=dt;if(hudClock>.25){hudClock=0;$('#timer').textContent=formatTime(matchSeconds);}
+  }
+  renderer.render(scene,camera);
+}
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();if(renderer.domElement.parentElement===menuCharacterStage)sizeMenuCharacterView();else{renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio||1,touchControlsActive?1:1.25));}});
+hudUpdate();requestAnimationFrame(animate);
+
+
+function purchaseItem(item){
+  if(!buyMenuOpen||!matchActive||item.disabled||buySeconds<=0){
+    $('#buyMessage').textContent='Покупка сейчас недоступна';return;
+  }
+  if(money<item.price){
+    $('#buyMessage').textContent='Не хватает $'+(item.price-money)+' для покупки';return;
+  }
+  if(item.action==='armor'){armor=100;hasHelmet=false;}
+  else if(item.action==='helmet'){armor=100;hasHelmet=true;}
+  else if(item.action==='ak'){
+    ownedWeapons.add(1);persistOwnedWeapons();ammoPools[1]={ammo:30,reserve:90};setWeapon(1);
+  }
+  else if(item.action==='usp'){
+    ownedWeapons.add(2);persistOwnedWeapons();ammoPools[2]={ammo:12,reserve:36};setWeapon(2);
+  }
+  else if(item.action.startsWith('weapon_')){
+    const id=Number(item.action.slice(7)),def=weaponDefs[id];
+    if(!def){ $('#buyMessage').textContent='Оружие пока недоступно';return; }
+    ownedWeapons.add(id);persistOwnedWeapons();ammoPools[id]={ammo:def.mag,reserve:def.reserve};setWeapon(id);
+  }
+  else if(item.action==='ammo'){
+    const pool=ammoPools[weapon],def=weaponDefs[weapon];
+    if(!pool||!def||weapon===3){$('#buyMessage').textContent='Для этого предмета нет боезапаса';return;}
+    if(pool.reserve>=def.reserve){$('#buyMessage').textContent='Запас патронов уже полный';return;}
+    pool.reserve=def.reserve;reserve=pool.reserve;ammo=pool.ammo;
+  }
+  else if(item.action==='medkit'){if(health>=100){$('#buyMessage').textContent='Здоровье уже полное';return;}health=Math.min(100,health+50);}
+  else {$('#buyMessage').textContent='Этот предмет пока не добавлен в игру';return;}
+  money-=item.price;playSound('weapon_buy',.65);
+  $('#buyMessage').textContent='КУПЛЕНО: '+item.name;
+  hudUpdate();renderBuyMenu();
+}
+function openBuyMenu(){
+  if(!matchActive||matchEnded||buySeconds<=0||!playerAlive||buyMenuOpen)return;
+  buyMenuOpen=true;buyMenu.classList.add('open');buyMenu.setAttribute('aria-hidden','false');
+  renderBuyMenu();controls.unlock();menu.style.display='none';hud.style.display='block';
+}
+function closeBuyMenu(){
+  if(!buyMenuOpen)return;
+  buyMenuOpen=false;buyMenu.classList.remove('open');buyMenu.setAttribute('aria-hidden','true');
+  if(matchActive&&!matchEnded&&playerAlive)controls.lock();
+}
+document.querySelector('#buyClose').addEventListener('click',closeBuyMenu);
+document.querySelector('#buyShortcut').addEventListener('click',openBuyMenu);
+document.addEventListener('click',event=>{if(event.target.closest('button'))playSound('menu_click',.3);});
+document.querySelectorAll('.buy-tabs button').forEach(button=>button.addEventListener('click',()=>{
+  buyTab=button.dataset.tab;document.querySelectorAll('.buy-tabs button').forEach(b=>b.classList.toggle('active',b===button));selectedBuyItem=null;renderBuyMenu();
+}));
+document.querySelector('#buyPurchase').addEventListener('click',()=>{if(selectedBuyItem)purchaseItem(selectedBuyItem);});
++amount);}}
+window.rebornEconomyBombPlant=()=>applyBombReward('plant');window.rebornEconomyBombDefuse=()=>applyBombReward('defuse');
+window.rebornEconomyTeamKill=()=>{addMoney(-300);hudUpdate();notify('УБИЙСТВО СОЮЗНИКА · −$300');};
+let velocityY=0, grounded=true, lastShot=0, playerInvulnerableUntil=0;
+let playerMoveBlend=0,playerWalkPhase=0,playerStrafeLean=0;
+let playerAlive=true, spectatorMode=false, spectatorBot=null;
+const move={forward:false,back:false,left:false,right:false,shift:false,crouch:false};
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+let toastTimer=0;
+function notify(s){toast.textContent=s;clearTimeout(toastTimer);toastTimer=setTimeout(()=>toast.textContent='',1800);}
+function addKillFeed(killerName,weaponName){const feed=$('#killFeed');if(!feed)return;const row=document.createElement('div');row.className='kill-row';const killer=document.createElement('b');killer.textContent=killerName;const icon=document.createElement('span');icon.className='kill-weapon';icon.textContent=weaponName==='USP-S'?'◆':'▰';const victim=document.createElement('span');victim.textContent='БОТ';row.append(killer,icon,victim);feed.prepend(row);while(feed.children.length>5)feed.lastElementChild.remove();setTimeout(()=>{row.classList.add('fade');setTimeout(()=>row.remove(),500);},5000);}
+function hudUpdate(){
+  $('#health').textContent=Math.round(health); $('#armor').textContent=Math.round(armor); $('#kills').textContent=aimLabActive?aimLabHits:kills; $('#deaths').textContent=aimLabActive?Math.max(0,aimLabShots-aimLabHits):deaths;
+  $('#ammo').textContent=aimLabActive?'∞':weapon===3?'∞':ammo+' / '+reserve;
+  $('#weaponName').textContent=weaponDefs[weapon].name;
+  $('#timer').textContent=formatTime(matchSeconds);
+  $('#score').textContent=aimLabActive?'AIM LAB':roundsBlue+' : '+roundsRed;$('#round').textContent=aimLabActive?'ТРЕНИРОВКА': 'РАУНД '+roundNumber+' / 24';
+}
+function formatTime(s){const n=Math.max(0,Math.ceil(s));return String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0');}
+const buyItems={
+ gear:[{name:'Бронежилет',price:650,icon:'▰',action:'armor'},{name:'Бронежилет + шлем',price:1000,icon:'⬟',action:'helmet'},{name:'Аптечка',price:500,icon:'+',action:'medkit'}],
+ pistols:[{name:'USP-S',price:200,icon:'◀',action:'usp'},{name:'Glock-18',price:200,icon:'◀',action:'weapon_4'},{name:'Desert Eagle',price:700,icon:'◀',action:'weapon_5'},{name:'Боезапас',price:150,icon:'▤',action:'ammo'}],
+ smg:[{name:'UMP-45',price:1200,icon:'▰',action:'weapon_6'},{name:'MP7',price:1500,icon:'▰',action:'weapon_9'},{name:'P90',price:2350,icon:'▰',action:'weapon_10'}],
+ rifles:[{name:'AK-47',price:2700,icon:'━',action:'ak'},{name:'M4A1-S',price:2900,icon:'━',action:'weapon_7'},{name:'AWP',price:4750,icon:'━',action:'weapon_8'}],
+ grenades:[{name:'Светошумовая граната',price:200,icon:'●',disabled:true},{name:'Дымовая граната',price:300,icon:'●',disabled:true},{name:'Осколочная граната',price:300,icon:'●',disabled:true}]
+};
+const buyMenu=document.querySelector('#buyMenu'),buyGrid=document.querySelector('#buyGrid');
+let buyTab='pistols';
+const shopShapes={
+  'AK-47':'<path d="M12 30h18l7-5h35l9 5h20v7H79l-9 5H42l-8-5H12z"/><path d="M45 42l8 0 4 17-8 0zM75 26l18-3 3 4-17 4z"/>',
+  'M4A1-S':'<path d="M10 31h22l8-5h35l8 5h18v7H79l-7 5H42l-8-5H10z"/><path d="M44 42h9l3 15h-9zM83 28h19v5H83z"/>',
+  'AWP':'<path d="M7 31h25l8-5h43l8 5h13v6H88l-8 5H42l-8-5H7z"/><path d="M45 42h8l4 14h-9zM48 22h28v5H48z"/>',
+  'UMP-45':'<path d="M15 30h18l7-5h28l8 5h18v8H77l-7 5H41l-8-5H15z"/><path d="M45 42h9l3 14h-9z"/>',
+  'MP7':'<path d="M17 29h20l6-5h27l8 5h15v8H77l-7 5H43l-7-5H17z"/><path d="M47 42h8l3 13h-9z"/>',
+  'P90':'<path d="M15 26h70l8 7-8 11H25l-10-7z"/><path d="M45 43h10l4 13H48z"/>',
+  'USP-S':'<path d="M27 29h34l8 4h13v7H69l-8 4H36l-9-5z"/><path d="M40 43h12l3 16H43zM80 31h18v6H80z"/>',
+  'Glock-18':'<path d="M28 29h38l8 5h12v7H71l-8 4H37l-9-5z"/><path d="M41 43h12l3 15H44z"/>',
+  'Desert Eagle':'<path d="M24 27h48l10 7h12v8H76l-8 4H34l-10-6z"/><path d="M42 44h13l4 15H45z"/>'
+};
+let selectedBuyItem=null;
+const buyDescriptions={
+  'USP-S':'Точный стартовый пистолет с глушителем. Подходит для аккуратной стрельбы.','Боезапас':'Пополняет запас патронов для выбранного оружия.','Аптечка':'Восстанавливает здоровье, но не выше 100.',
+  'AK-47':'Мощная автоматическая винтовка. Основное оружие стороны Т.',
+  'Бронежилет':'Защита корпуса от входящего урона.',
+  'Бронежилет + шлем':'Полный комплект защиты головы и корпуса.',
+  'Glock-18':'Стартовый пистолет стороны Т.',
+  'M4A1-S':'Винтовка стороны КТ с глушителем.',
+  'Desert Eagle':'Тяжёлый пистолет с высоким уроном.',
+  'AWP':'Снайперская винтовка для дальних дистанций.'
+};
+function updateBuyPreview(item){
+  selectedBuyItem=item;
+  const shape=shopShapes[item?.name]||'<circle cx="60" cy="36" r="13"/>';
+  $('#buyPreviewSvg').innerHTML='<svg viewBox="0 0 120 70" role="img" aria-label="Изображение '+(item?.name||'предмета')+'"><g fill="currentColor" stroke="#101719" stroke-width="1.5" stroke-linejoin="round">'+shape+'</g></svg>';
+  $('#buyPreviewName').textContent=item?.name||'ВЫБЕРИ ПРЕДМЕТ';
+  $('#buyPreviewCategory').textContent=buyTab==='gear'?'СНАРЯЖЕНИЕ':buyTab==='pistols'?'ПИСТОЛЕТ':buyTab==='rifles'?'ВИНТОВКА':buyTab==='smg'?'ПИСТОЛЕТ-ПУЛЕМЁТ':'ГРАНАТА';
+  $('#buyPreviewType').textContent=item?.disabled?'СКОРО В ИГРЕ':item?.action?'ДОСТУПНО ДЛЯ ПОКУПКИ':'ПРЕДМЕТ';
+  $('#buyPreviewDesc').textContent=buyDescriptions[item?.name]||'Предмет экипировки для матча.';
+  $('#buyPreviewPrice').textContent='$'+(item?.price??0);
+  const stats={
+    'AK-47':['34','30 / 90','ДАЛЬНЯЯ'],'USP-S':['42','12 / 36','СРЕДНЯЯ'],
+    'Glock-18':['25','20 / 120','СРЕДНЯЯ'],'Desert Eagle':['62','7 / 35','ДАЛЬНЯЯ'],
+    'UMP-45':['29','25 / 100','СРЕДНЯЯ'],'MP7':['27','30 / 120','СРЕДНЯЯ'],
+    'P90':['24','50 / 100','СРЕДНЯЯ'],'M4A1-S':['31','25 / 75','ДАЛЬНЯЯ'],
+    'AWP':['90','5 / 30','ДАЛЬНЯЯ'],'Боезапас':['—','ПОПОЛНЕНИЕ','—'],'Аптечка':['+50','—','—']
+  };
+  const stat=stats[item?.name]||['—','—','—'];
+  $('#buyStatDamage').textContent=stat[0];$('#buyStatAmmo').textContent=stat[1];$('#buyStatRange').textContent=stat[2];
+  const purchase=$('#buyPurchase');
+  const activeDef=weaponDefs[weapon];
+  const alreadyFull=(item?.action==='ammo'&&!!ammoPools[weapon]&&!!activeDef&&ammoPools[weapon].reserve>=activeDef.reserve)||(item?.action==='medkit'&&health>=100);
+  purchase.disabled=!item||!!item.disabled||!item.action||money<item.price||buySeconds<=0||alreadyFull;
+  purchase.innerHTML=purchase.disabled?'НЕДОСТУПНО <span>—</span>':'КУПИТЬ <span>↗</span>';
+  document.querySelectorAll('.buy-card').forEach(card=>card.classList.toggle('selected',Number(card.dataset.index)===((buyItems[buyTab]||[]).indexOf(item))));
+}
+function renderBuyMenu(){
+  $('#buyMoney').textContent='$'+money;
+  $('#buyTimer').textContent=formatTime(buySeconds);
+  $('#buyTeamLabel').textContent='СТОРОНА · '+(playerTeam==='blue'?'КТ':'Т');
+  buyGrid.innerHTML='';
+  const items=buyItems[buyTab]||[];
+  items.forEach((item,index)=>{
+    const card=document.createElement('button');
+    const unaffordable=money<item.price;
+    card.className='buy-card';
+    card.dataset.index=String(index);
+    card.disabled=false;
+    card.classList.toggle('coming-soon',!!item.disabled);
+    card.classList.toggle('unaffordable',!item.disabled&&unaffordable);
+    card.setAttribute('aria-label',item.name+' — $'+item.price);
+    const shape=shopShapes[item.name]||'<circle cx="60" cy="36" r="13"/>';
+    card.innerHTML='<span class="slot">'+String(index+1).padStart(2,'0')+'</span><span class="item-name"></span><span class="shop-preview"><svg viewBox="0 0 120 70" role="img" aria-label="Миниатюра"><g fill="currentColor" stroke="#111820" stroke-width="1.5" stroke-linejoin="round">'+shape+'</g></svg></span><span class="price"></span>';
+    card.querySelector('.item-name').textContent=item.name;
+    card.querySelector('.price').textContent='$'+item.price+(unaffordable?' · НЕ ХВАТАЕТ':'');
+    card.addEventListener('click',()=>updateBuyPreview(item));
+    buyGrid.appendChild(card);
+  });
+  const current=items.includes(selectedBuyItem)?selectedBuyItem:(items.find(item=>!item.disabled&&item.action)||items[0]);
+  updateBuyPreview(current||null);
+}
+function saveActiveWeaponAmmo(){
+  if(weapon===3)return;
+  if(!ammoPools[weapon])ammoPools[weapon]={ammo:ammo,reserve:reserve};
+  ammoPools[weapon].ammo=ammo;
+  ammoPools[weapon].reserve=reserve;
+}
+function syncWeaponModels(){
+  akModel.visible=weapon===1;
+  uspModel.visible=weapon===2;
+  for(const [id,model] of Object.entries(extraWeaponModels))model.visible=weapon===Number(id);
+  gun.visible=playerAlive&&weapon!==3;
+  arms.visible=playerAlive;
+  knife.visible=playerAlive&&weapon===3;
+}
+function setWeapon(n){
+  n=Number(n);
+  if(!weaponDefs[n])return;
+  // Switching slots never removes a purchased weapon or grants ownership.
+  if(!aimLabActive&&n!==3&&!ownedWeapons.has(n)){
+    notify('СНАЧАЛА КУПИ ОРУЖИЕ В МАГАЗИНЕ · B');
+    return;
+  }
+  if(weapon!==n&&matchActive)playSound(n===2?'draw_usp':'weapon_switch',.45);
+  saveActiveWeaponAmmo();
+  weapon=n;reloading=false;reloadToken++;if(n!==8)setAwpScope(false);
+  if(n!==3){
+    const def=weaponDefs[n];
+    if(!ammoPools[n])ammoPools[n]={ammo:def.mag,reserve:def.reserve};
+    ammo=ammoPools[n].ammo;
+    reserve=ammoPools[n].reserve;
+  }else{
+    ammo=0;reserve=0;
+  }
+  syncWeaponModels();
+  if(!aimLabActive)window.fableOnlineSend?.({type:'action',action:'weapon',weapon:n});
+  hudUpdate();
+}
+function reload(){
+  const def=weaponDefs[weapon];
+  if(weapon===3||reloading||ammo>=def.mag||reserve<=0||!matchActive)return;
+  reloading=true;const token=++reloadToken;window.fableOnlineSend?.({type:'action',action:'reload',weapon});notify('ПЕРЕЗАРЯДКА');
+  const reloadSounds={1:'reload_ak',4:'reload_glock',5:'reload_deagle',6:'reload_ump45',7:'reload_m4a1s',10:'reload_p90'};
+  const reloadSound=reloadSounds[weapon];
+  if(reloadSound)playSound(reloadSound,.75);
+  setTimeout(()=>{
+    if(token!==reloadToken)return;
+    const count=Math.min(def.mag-ammo,reserve);ammo+=count;reserve-=count;saveActiveWeaponAmmo();reloading=false;hudUpdate();
+  },def.reload);
+}
+function collides(x,z,r=.38){
+  const mapScale=selectedMap==='sandstone'?.78:1;
+  const boundX=selectedMap==='urban'?47.2:38.2*mapScale,boundZ=selectedMap==='urban'?47.2:37.2*mapScale;
+  const minX=-boundX,maxX=boundX,minZ=-boundZ,maxZ=boundZ;
+  if(x<minX+r||x>maxX-r||z<minZ+r||z>maxZ-r)return true;
+  return solids.some(s=>x+r>s.minX&&x-r<s.maxX&&z+r>s.minZ&&z-r<s.maxZ);
+}
+function findBotPath(sx,sz,tx,tz){
+  const cell=1.6,min=-48,count=60,total=count*count;
+  const index=(x,z)=>z*count+x;
+  const coord=(v)=>min+(v+.5)*cell;
+  const sxg=Math.max(0,Math.min(count-1,Math.floor((sx-min)/cell)));
+  const szg=Math.max(0,Math.min(count-1,Math.floor((sz-min)/cell)));
+  const start=index(sxg,szg),parent=new Int32Array(total);parent.fill(-2);
+  const queue=new Int32Array(total);let head=0,tail=0,goal=-1;
+  queue[tail++]=start;parent[start]=-1;
+  const dirs=[[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[1,-1],[-1,1],[1,1]];
+  while(head<tail){
+    const cur=queue[head++],cx=cur%count,cz=Math.floor(cur/count),wx=coord(cx),wz=coord(cz);
+    if(Math.hypot(wx-tx,wz-tz)<=2.35){goal=cur;break;}
+    for(const [ox,oz] of dirs){
+      const nx=cx+ox,nz=cz+oz;if(nx<0||nz<0||nx>=count||nz>=count)continue;
+      const ni=index(nx,nz);if(parent[ni]!==-2)continue;
+      const px=coord(nx),pz=coord(nz);
+      if(collides(px,pz,.43))continue;
+      if(ox&&oz&&(collides(coord(cx+ox),wz,.43)||collides(wx,coord(cz+oz),.43)))continue;
+      parent[ni]=cur;queue[tail++]=ni;
+    }
+  }
+  if(goal<0)return [];
+  const route=[];for(let at=goal;at!==start&&at>=0;at=parent[at])route.push({x:coord(at%count),z:coord(Math.floor(at/count))});
+  route.reverse();return route;
+}
+function respawnPlayer(){
+  const occupied=bots.filter(b=>b.alive&&b.team===playerTeam).map(b=>({x:b.root.position.x,z:b.root.position.z}));
+  const p=chooseSpawn(playerTeam,null,occupied);camera.position.set(p[0],playerSpawnY(p[0],p[1]),p[1]);velocityY=0;grounded=true;health=100;armor=0;
+  playerInvulnerableUntil=performance.now()+2200;hudUpdate();notify('ВОЗРОЖДЕНИЕ');
+}
+function damagePlayer(amount,killerId=null){
+  if(!playerAlive||performance.now()<playerInvulnerableUntil||!matchActive)return;
+  playSound('player_hit',.65);
+  const absorbed=Math.min(armor,amount*.65);
+  armor=Math.round(Math.max(0,armor-absorbed));
+  health=Math.round(Math.max(0,health-(amount-absorbed)));hudUpdate();
+  if(health===0){
+    deaths++;playerAlive=false;spectatorMode=true;
+    playSound('player_death',.55);
+    gun.visible=false;arms.visible=false;knife.visible=false;
+    spectatorBot=bots.find(b=>b.alive&&b.team===playerTeam)||null;
+    notify('ВЫ УБИТЫ — РЕЖИМ НАБЛЮДАТЕЛЯ');
+    window.fableOnlineSend?.({type:'death',killerId});
+    hudUpdate();
+  }
+}
+function killBot(bot){
+  if(!bot.alive)return;bot.alive=false;scene.remove(bot.root);kills++;money+=300;hudUpdate();
+  notify('УБИЙСТВО · +$300');
+  addKillFeed('ВЫ',weaponDefs[weapon]?.name||'AK-47');
+  notify('ПРОТИВНИК УСТРАНЁН');
+  bot.nextRespawn=Infinity;
+}
+function clearShot(from,to){
+  // Проверяем отрезок выстрела по реальным мировым границам всех твёрдых
+  // объектов карты. Box3 учитывает масштаб mapRoot и не зависит от Raycaster.
+  const delta=new THREE.Vector3().subVectors(to,from);
+  const distance=delta.length();
+  if(distance<0.05)return true;
+  const ray=new THREE.Ray(from,delta.multiplyScalar(1/distance));
+  const box=new THREE.Box3();
+  const hitPoint=new THREE.Vector3();
+  for(const solid of solids){
+    const mesh=solid.mesh;
+    mesh.updateWorldMatrix(true,false);
+    box.setFromObject(mesh);
+    if(!box.isEmpty()&&ray.intersectBox(box,hitPoint)){
+      const hitDistance=from.distanceTo(hitPoint);
+      // Не считаем касание самой цели/последних сантиметров препятствием.
+      if(hitDistance>0.08&&hitDistance<distance-0.18)return false;
+    }
+  }
+  return true;
+}
+function shoot(){
+  if((!controls.isLocked&&!touchControlsActive)||!matchActive||matchEnded||!playerAlive||roundFreezeSeconds>0)return;
+  if(aimLabActive){aimLabShoot();return;}
+  const now=performance.now(),def=weaponDefs[weapon];
+  if(now-lastShot<def.delay||reloading)return;
+  lastShot=now;
+  window.fableOnlineSend?.({type:'action',action:'fire'});
+  if(weapon!==3){
+    const rifle=[1,6,7,9,10].includes(weapon),sniper=weapon===8,heavy=weapon===5;
+    recoilKick=Math.min(recoilKick+(sniper?.11:rifle?.075:heavy?.085:.035),.30);
+    recoilSide+=(Math.random()-.5)*(rifle?.035:heavy?.028:.014);
+    recoilRoll+=(Math.random()-.5)*.018;
+    cameraRecoil=Math.min(cameraRecoil+(sniper?.028:rifle?.014:heavy?.018:.006),.16);
+    shotBloom=Math.min(shotBloom+(sniper?.0004:rifle?.0032:heavy?.004:.0012),.025);
+  }
+  if(weapon===3){
+    playSound('knife_swing',.65);
+    const candidates=bots.filter(b=>b.alive&&b.team===enemyTeam);
+    const target=candidates.map(b=>({b,d:camera.position.distanceTo(b.root.position)})).filter(o=>o.d<2.7).sort((a,b)=>a.d-b.d)[0];
+    if(target){target.b.hp=Math.max(0,target.b.hp-GAME_DAMAGE);if(target.b.hp<=0)killBot(target.b);else notify('ПОПАДАНИЕ');}else notify('СЛИШКОМ ДАЛЕКО');
+    knife.rotation.x=-.8;setTimeout(()=>knife.rotation.x=0,130);return;
+  }
+  if(ammo<=0){notify('НЕТ ПАТРОНОВ — НАЖМИ R');return;}
+  const shotSounds={1:'gunshot_ak',2:'gunshot_usp',4:'gunshot_glock',5:'gunshot_deagle',6:'gunshot_ump45',7:'gunshot_m4a1s',10:'gunshot_p90'};
+  const shotSound=shotSounds[weapon];
+  if(shotSound)playSound(shotSound,.72);
+  ammo--;saveActiveWeaponAmmo();hudUpdate();
+  const airbornePenalty=grounded?0:0.03;
+  const spread=def.spread+shotBloom+airbornePenalty;
+  // Randomized shot dispersion grows during sustained fire and settles after a pause.
+  raycaster.setFromCamera(new THREE.Vector2((Math.random()-.5)*spread,(Math.random()-.5)*spread),camera);
+  raycaster.far=140;
+  const parts=[];for(const b of bots)if(b.alive)b.root.traverse(o=>{if(o.isMesh)parts.push(o);});
+  const remoteParts=[];for(const remote of remotePlayers.values())remote.root.traverse(o=>{if(o.isMesh)remoteParts.push(o);});
+  const hits=raycaster.intersectObjects([...parts,...remoteParts,...solids.map(s=>s.mesh)],false);
+  const tracerStart=raycaster.ray.origin.clone();
+  const tracerEnd=hits.length?hits[0].point.clone():tracerStart.clone().add(raycaster.ray.direction.clone().multiplyScalar(140));
+  spawnTracer(tracerStart,tracerEnd,0xffd36a);
+  if(hits.length){
+    const hit=hits[0];
+    const remoteTarget=hit.object.userData.playerId;
+    if(remoteTarget&&remoteTarget!==window.fableOnlinePlayerId){
+      const zone=hit.object===remotePlayers.get(remoteTarget)?.root.children[1]?'head':'body';
+      const damage=weapon===8?100:Math.max(1,Math.round(GAME_DAMAGE*(zone==='head'?2:1)));
+      window.fableOnlineSend?.({type:'action',action:'hit',targetId:remoteTarget,damage,weapon,zone});
+      notify('ПОПАДАНИЕ ПО ИГРОКУ');
+    }
+    const bot=bots.find(b=>b.alive&&b.root.getObjectById(hit.object.id));
+    if(bot){
+      if(bot.team===playerTeam){}
+      else {
+        const zone=hit.object.userData.hitZone||'body';
+        if(zone==='head')playSound('headshot',.32);
+        const zoneMultiplier=zone==='head'?3:zone==='legs'?.75:1;
+        // Все виды оружия используют одинаковый базовый урон; зона попадания даёт общий множитель.
+        const dealt=weapon===8?100:Math.max(1,Math.round(GAME_DAMAGE*zoneMultiplier));
+        bot.hp=Math.max(0,bot.hp-dealt);
+        if(bot.hp<=0)killBot(bot);
+      }
+    }
+  }
+  // Recoil moves the weapon model only; camera orientation remains controlled by mouse input.
+}
+async function startMatch(){
+  if((selectedMap==='custom'||selectedMap==='dust2')){
+    try{notify(selectedMap==='dust2'?'ЗАГРУЗКА CS DUST 2…':'ЗАГРУЗКА ПОЛЬЗОВАТЕЛЬСКОЙ КАРТЫ…');await loadCustomMap();}
+    catch(error){console.error(error);notify('ОШИБКА КАРТЫ: '+error.message);throw error;}
+  }
+  setLoop('menu_music',false);
+  aimLabActive=selectedMap==='aimlab';aimLabShots=0;aimLabHits=0;aimLabLastShot=0;aimLabWeaponIndex=0;
+  kills=0;deaths=0;health=100;armor=0;money=800;buySeconds=aimLabActive?0:15;roundFreezeSeconds=aimLabActive?0:6;hasHelmet=false;resetRoundAmmo(true);setWeapon(aimLabActive?1:2);playerAlive=true;spectatorMode=false;spectatorBot=null;gun.visible=!aimLabActive&&weapon!==3;arms.visible=!aimLabActive;knife.visible=!aimLabActive&&weapon===3;matchSeconds=aimLabActive?3600:100;matchEnded=false;matchActive=true;roundNumber=1;roundsBlue=0;roundsRed=0;
+  camera.rotation.order='YXZ';camera.rotation.set(0,0,0,'YXZ');recoilKick=0;recoilSide=0;recoilRoll=0;cameraRecoil=0;appliedCameraRecoil=0;shotBloom=0;
+  const p=assignRoundSpawns();camera.position.set(p[0],1.7,p[1]);hudUpdate();playSound('round_start',.8);
+  if(aimLabActive){createAimLabPanel();for(const t of aimLabTargets)resetAimLabTarget(t);notify('AIM LAB · ПОПАДАЙ ПО СВЕТЯЩИМСЯ СФЕРАМ');}else{clearAimLabPanel();notify('ЗАКУПКА · СТАРТ ЧЕРЕЗ 6 СЕКУНД');}
+  menu.style.display='none';hud.style.display='block';enterGameplay();
+}
+window.rebornStartMatch=startMatch;
+function onlineApplyRoundEnd(data){
+  if(!isOnlineMatch||!matchActive)return;
+  matchActive=false;onlineTimeoutSent=false;roundsBlue=Number(data.score?.CT)||0;roundsRed=Number(data.score?.T)||0;
+  hudUpdate();playSound('round_lose',.65);notify(data.winner?(data.winner===(playerTeam==='blue'?'CT':'T')?'РАУНД ЗА ВАМИ':'РАУНД ЗА ПРОТИВНИКОМ'):'НИЧЬЯ В РАУНДЕ');
+  if(roundsBlue>=13||roundsRed>=13){endMatch(playerTeam==='blue'?roundsBlue>roundsRed:roundsRed>roundsBlue);return;}
+  if(window.fableOnlineIsHost)setTimeout(()=>window.fableOnlineSend?.({type:'next_round'}),2300);
+}
+function onlineApplyRoundStart(data){
+  if(!isOnlineMatch)return;
+  roundNumber=Number(data.round)||roundNumber+1;roundsBlue=Number(data.score?.CT)||0;roundsRed=Number(data.score?.T)||0;
+  health=100;armor=0;buySeconds=15;roundFreezeSeconds=6;matchSeconds=100;playerAlive=true;spectatorMode=false;spectatorBot=null;onlineTimeoutSent=false;
+  resetRoundAmmo();setWeapon(weapon);gun.visible=weapon!==3;arms.visible=true;knife.visible=weapon===3;
+  const p=assignRoundSpawns();camera.position.set(p[0],1.7,p[1]);playerInvulnerableUntil=performance.now()+1800;matchActive=true;matchEnded=false;hudUpdate();enterGameplay();notify('РАУНД '+roundNumber+' · ЗАКУПКА');
+}
+window.rebornOnlineRoundEnd=onlineApplyRoundEnd;window.rebornOnlineRoundStart=onlineApplyRoundStart;
+function endRound(won){
+  if(isOnlineMatch||!matchActive||matchEnded)return;matchActive=false;
+  if(won){if(playerTeam==='blue')roundsBlue++;else roundsRed++;}else{if(playerTeam==='blue')roundsRed++;else roundsBlue++;}
+  const roundReward=won?2300:1400;money+=roundReward;
+  hudUpdate();playSound(won?'round_win':'round_lose',.8);notify((won?'РАУНД ЗА ВАМИ':'РАУНД ЗА ПРОТИВНИКОМ')+' · +$'+roundReward);
+  if(roundsBlue>=13||roundsRed>=13){endMatch(playerTeam==='blue'?roundsBlue>roundsRed:roundsRed>roundsBlue);return;}
+  roundNumber++;setTimeout(()=>{if(matchEnded)return;health=100;armor=0;buySeconds=15;roundFreezeSeconds=6;resetRoundAmmo();setWeapon(weapon);playerAlive=true;spectatorMode=false;spectatorBot=null;gun.visible=weapon!==3;arms.visible=true;knife.visible=weapon===3;kills=0;matchSeconds=100;const p=assignRoundSpawns();camera.position.set(p[0],1.7,p[1]);playerInvulnerableUntil=performance.now()+1800;matchActive=true;hudUpdate();enterGameplay();notify('ЗАКУПКА · СТАРТ ЧЕРЕЗ 6 СЕКУНД');},2200);
+}
+function endMatch(won){
+  if(matchEnded)return;matchEnded=true;matchActive=false;clearAimLabPanel();playSound(won?'round_win':'round_lose',.9);notify(won?'ПОБЕДА В МАТЧЕ':'ПОРАЖЕНИЕ');
+  setTimeout(()=>{controls.unlock();setLoop('menu_music',true,.35);menu.style.display='grid';$('#menuTitle').textContent=won?'ПОБЕДА':'МАТЧ ОКОНЧЕН';$('#menuText').textContent='Результат: '+kills+' фрагов · '+deaths+' смертей. Нажми, чтобы сыграть ещё раз.';},1200);
+}
+function openExitConfirm(){
+  if(!matchActive||matchEnded||exitConfirmOpen)return;
+  exitConfirmOpen=true;pauseMenuOpen=true;mouseFireHeld=false;touchFireHeld=false;
+  move.forward=move.back=move.left=move.right=move.shift=move.crouch=false;
+  const dialog=$('#exitConfirm');dialog.classList.add('visible');dialog.setAttribute('aria-hidden','false');
+  if(controls.isLocked)controls.unlock();
+}
+function closeExitConfirm(){
+  if(!exitConfirmOpen)return;
+  exitConfirmOpen=false;pauseMenuOpen=false;
+  const dialog=$('#exitConfirm');dialog.classList.remove('visible');dialog.setAttribute('aria-hidden','true');
+  if(matchActive&&!matchEnded&&playerAlive)enterGameplay();
+}
+function confirmExitMatch(){
+  exitConfirmOpen=false;pauseMenuOpen=false;matchActive=false;matchEnded=true;clearAimLabPanel();buyMenuOpen=false;
+  $('#exitConfirm').classList.remove('visible');$('#exitConfirm').setAttribute('aria-hidden','true');
+  $('#buyMenu').classList.remove('open');$('#buyMenu').setAttribute('aria-hidden','true');
+  controls.unlock();setLoop('menu_music',true,.35);hud.style.display='none';menu.style.display='grid';
+  $('#menuTitle').innerHTML='МАТЧ <em>ЗАВЕРШЁН</em>';
+  $('#menuText').textContent='Ты покинул матч. Нажми «Играть», чтобы начать новый.';
+  
+}
+$('#exitContinue').addEventListener('click',closeExitConfirm);
+$('#exitLeave').addEventListener('click',confirmExitMatch);
+$('#pauseSettings').addEventListener('click',()=>{
+  const modal=$('#settingsModal');
+  modal.classList.add('visible');modal.setAttribute('aria-hidden','false');
+});
+
+controls.addEventListener('lock',()=>{setLoop('menu_music',false);menu.style.display='none';hud.style.display='block';});
+controls.addEventListener('unlock',()=>{setLoop('footsteps',false);if(buyMenuOpen||exitConfirmOpen)return;if(!matchEnded&&!matchActive){leaveGameplayTouchUI();setLoop('menu_music',true,.35);menu.style.display='grid';hud.style.display='none';}});
+addEventListener('keydown',e=>{
+  if(e.code==='F6'){if(!e.repeat)toggleSpawnEditor();return;}
+  if(spawnEditorActive)return;
+  if(e.code==='KeyW')move.forward=true;if(e.code==='KeyS')move.back=true;
+  if(e.code==='KeyA')move.left=true;if(e.code==='KeyD')move.right=true;
+  if(e.code==='ShiftLeft'||e.code==='ShiftRight')move.shift=true;
+  if(e.code==='KeyC')move.crouch=true;
+  if(e.code==='Space'&&grounded&&controls.isLocked&&roundFreezeSeconds<=0){playSound('jump',.55);velocityY=6.2;grounded=false;}
+  if(e.code==='KeyB'){if(buyMenuOpen)closeBuyMenu();else openBuyMenu();return;}
+  if(e.code==='Escape'&&buyMenuOpen){e.preventDefault();closeBuyMenu();return;}
+  if(e.code==='Escape'&&matchActive&&!matchEnded){e.preventDefault();e.stopImmediatePropagation();openExitConfirm();return;}
+  if(e.code==='KeyR')reload();
+  if(e.code==='KeyF'&&controls.isLocked&&matchActive&&playerAlive&&!buyMenuOpen&&inspectTimer<=0)inspectTimer=1.15;
+  if(e.code==='Digit1')setWeapon(1);
+  if(e.code==='Digit2')setWeapon(2);if(e.code==='Digit3')setWeapon(3);
+  if(e.code==='Digit4')setWeapon(4);if(e.code==='Digit5')setWeapon(5);
+  if(e.code==='Digit6')setWeapon(6);if(e.code==='Digit7')setWeapon(7);if(e.code==='Digit8')setWeapon(8);
+  if(e.code==='Digit9')setWeapon(9);if(e.code==='Digit0')setWeapon(10);
+});
+addEventListener('keyup',e=>{
+  if(e.code==='KeyW')move.forward=false;if(e.code==='KeyS')move.back=false;
+  if(e.code==='KeyA')move.left=false;if(e.code==='KeyD')move.right=false;
+  if(e.code==='ShiftLeft'||e.code==='ShiftRight')move.shift=false;
+  if(e.code==='KeyC')move.crouch=false;
+});
+addEventListener('mousedown',e=>{
+  if(e.button===2){if(weapon===8)setAwpScope(true);return;}
+  if(e.button!==0)return;
+  mouseFireHeld=true;
+  shoot();
+});
+addEventListener('mouseup',e=>{if(e.button===0)mouseFireHeld=false;if(e.button===2)setAwpScope(false);});
+addEventListener('blur',()=>{mouseFireHeld=false;});
+document.addEventListener('pointerlockchange',()=>{if(!controls.isLocked)mouseFireHeld=false;});
+function updateBots(dt,now){
+  if(roundFreezeSeconds>0)return;
+  const living=bots.filter(b=>b.alive);
+  // Solid body separation: resolve overlap several times before AI movement.
+  const bodyGap=1.02;
+  for(let pass=0;pass<3;pass++){
+    for(let i=0;i<living.length;i++)for(let j=i+1;j<living.length;j++){
+      const a=living[i].root.position,b=living[j].root.position;
+      let dx=b.x-a.x,dz=b.z-a.z,d=Math.hypot(dx,dz);
+      if(d>=bodyGap)continue;
+      if(d<.001){dx=(i%2?1:-1);dz=(j%2?1:-1);d=Math.hypot(dx,dz);}
+      const overlap=bodyGap-d,ux=dx/d,uz=dz/d;
+      const ax=a.x-ux*overlap*.5,az=a.z-uz*overlap*.5;
+      const bx=b.x+ux*overlap*.5,bz=b.z+uz*overlap*.5;
+      const canA=!collides(ax,az,.42),canB=!collides(bx,bz,.42);
+      if(canA&&canB){a.x=ax;a.z=az;b.x=bx;b.z=bz;}
+      else if(canA){a.x-=ux*overlap;a.z-=uz*overlap;}
+      else if(canB){b.x+=ux*overlap;b.z+=uz*overlap;}
+    }
+  }
+  for(const bot of bots){
+    if(!bot.alive)continue;
+    const pos=bot.root.position;
+    let target=null,dist=Infinity;
+    if(bot.team!==playerTeam){
+      if(playerAlive){
+        target={position:camera.position,isPlayer:true};
+        dist=Math.hypot(camera.position.x-pos.x,camera.position.z-pos.z);
+      }
+      for(const ally of living){
+        if(!ally.alive||ally.team!==playerTeam)continue;
+        const d=Math.hypot(ally.root.position.x-pos.x,ally.root.position.z-pos.z);
+        if(d<dist){dist=d;target={position:ally.root.position,bot:ally};}
+      }
+    }else{
+      // CT teammates hunt only red-team bots; never treat the player as an enemy or follow target.
+      for(const enemy of living){
+        if(enemy===bot||!enemy.alive||enemy.team===bot.team)continue;
+        const d=Math.hypot(enemy.root.position.x-pos.x,enemy.root.position.z-pos.z);
+        if(d<dist){dist=d;target={position:enemy.root.position,bot:enemy};}
+      }
+    }
+    // Цель каждый кадр выбирается по ближайшему противнику; фиксированных маршрутных точек нет.
+    bot.phase+=dt*7;
+    const combatRange=40;
+    const movingBot=dist>combatRange;
+    if(bot.mixer){bot.mixer.update(dt);setTeamCharacterAnimation(bot,movingBot?'run':'idle');}
+    const stride=movingBot?Math.sin(bot.phase)*.52:0;
+    bot.legs[0].rotation.x=stride;bot.legs[1].rotation.x=-stride;
+    bot.feet[0].rotation.x=-stride*.42;bot.feet[1].rotation.x=stride*.42;
+    bot.arms[0].rotation.x=-stride*.48;bot.arms[1].rotation.x=stride*.48;
+    bot.torso.position.y=1.28+(movingBot?Math.abs(Math.sin(bot.phase*2))*.035:0);
+    bot.chest.position.y=1.42+(movingBot?Math.abs(Math.sin(bot.phase*2))*.035:0);
+    bot.head.position.y=1.88+(movingBot?Math.abs(Math.sin(bot.phase*2))*.035:0);
+    if(!target)continue;
+    const dx=target.position.x-pos.x,dz=target.position.z-pos.z,d=Math.hypot(dx,dz);
+    // Rebuild a compact grid route when needed; target motion alone does not force a full search every frame.
+    if(now>bot.pathAt||!bot.path.length||!bot.pathTarget||Math.hypot(target.position.x-bot.pathTarget.x,target.position.z-bot.pathTarget.z)>2.2){
+      bot.path=findBotPath(pos.x,pos.z,target.position.x,target.position.z);
+      bot.pathTarget={x:target.position.x,z:target.position.z};bot.pathCursor=0;bot.pathAt=now+620+(bot.index%4)*75;
+    }
+    while(bot.pathCursor<bot.path.length&&Math.hypot(bot.path[bot.pathCursor].x-pos.x,bot.path[bot.pathCursor].z-pos.z)<1.05)bot.pathCursor++;
+    const waypoint=bot.path[bot.pathCursor]||target.position;
+    const moveDx=waypoint.x-pos.x,moveDz=waypoint.z-pos.z;
+    bot.root.rotation.y=Math.atan2(dx,dz);
+    const muzzle=pos.clone().add(new THREE.Vector3(Math.sin(bot.root.rotation.y)*.48,1.55,Math.cos(bot.root.rotation.y)*.48));
+    const aim=target.position.clone?target.position.clone():new THREE.Vector3(target.position.x,1.25,target.position.z);
+    aim.y=target.isPlayer?camera.position.y:1.25;
+    const hasSight=clearShot(muzzle,aim);
+    if(d>combatRange||!hasSight){
+      const waypointDistance=Math.hypot(moveDx,moveDz);
+      const step=Math.min(4.6*dt,Math.max(.12,waypointDistance-.48));
+      const baseAngle=Math.atan2(moveDx,moveDz);
+      if(now>(bot.nextThink||0)){
+        bot.nextThink=now+850+Math.random()*900;
+        bot.pathBias=Math.random()<.5?-1:1;
+      }
+      // Бот сам выбирает направление обхода: проверяет несколько углов,
+      // избегает стен и союзников, но продолжает двигаться к выбранному врагу.
+      const bias=bot.pathBias||1;
+      const offsets=[0,bias*.42,-bias*.42,bias*.88,-bias*.88,bias*1.35,-bias*1.35,bias*2.05,-bias*2.05,bias*2.7,-bias*2.7,Math.PI];
+      let best=null,bestScore=Infinity;
+      for(const offset of offsets){
+        const angle=baseAngle+offset;
+        const vx=Math.sin(angle),vz=Math.cos(angle);
+        const nx=pos.x+vx*step,nz=pos.z+vz*step;
+        if(collides(nx,nz,.38))continue;
+        let crowdPenalty=0,blocked=false;
+        for(const other of living){
+          if(other===bot||!other.alive)continue;
+          const od=Math.hypot(nx-other.root.position.x,nz-other.root.position.z);
+          const current=Math.hypot(pos.x-other.root.position.x,pos.z-other.root.position.z);
+          if(od<1.02&&(current>=1.02||od<current-.005)){blocked=true;break;}
+          if(od<1.35)crowdPenalty+=(1.35-od)*1.8;
+        }
+        if(blocked)continue;
+        const remaining=Math.hypot(waypoint.x-nx,waypoint.z-nz);
+        const score=remaining+Math.abs(offset)*.38+crowdPenalty+Math.random()*.035;
+        if(score<bestScore){bestScore=score;best=[nx,nz];}
+      }
+      if(best){pos.x=best[0];pos.z=best[1];}
+      else{
+        bot.path=[];bot.pathAt=0;bot.pathBias=-(bot.pathBias||1);
+        const angle=baseAngle+(bot.pathBias||1)*Math.PI/2;
+        const nx=pos.x+Math.sin(angle)*step,nz=pos.z+Math.cos(angle)*step;
+        const teammateClear=living.every(other=>other===bot||!other.alive||Math.hypot(nx-other.root.position.x,nz-other.root.position.z)>=1.02);
+        if(!collides(nx,nz,.42)&&teammateClear)pos.set(nx,0,nz);
+      }
+      const moved=Math.hypot(pos.x-bot.lastX,pos.z-bot.lastZ);
+      if(moved<.025)bot.stuckTime=(bot.stuckTime||0)+dt;else bot.stuckTime=0;
+      bot.lastX=pos.x;bot.lastZ=pos.z;
+      if(bot.stuckTime>.72){bot.path=[];bot.pathAt=0;bot.pathCursor=0;bot.pathBias=-(bot.pathBias||1);bot.stuckTime=0;bot.nextThink=0;}
+    }else if(hasSight&&now>bot.nextShot){
+      bot.nextShot=now+(bot.team==='blue'?520:560)+Math.random()*260;
+      const hitChance=Math.max(.24,Math.min(.72,.76-d*.012));
+      const hit=Math.random()<hitChance;
+      const missSpread=hit?0:Math.max(.7,d*.075);
+      const tracerEnd=aim.clone();
+      if(!hit){
+        tracerEnd.x+=(Math.random()-.5)*missSpread*2;
+        tracerEnd.y+=(Math.random()-.5)*missSpread*.65;
+        tracerEnd.z+=(Math.random()-.5)*missSpread*2;
+      }
+      spawnTracer(muzzle,tracerEnd,bot.team==='blue'?0x62c8ff:0xff694f);
+      playSound('gunshot_ak',.22);
+      if(hit&&target.isPlayer&&bot.team===enemyTeam)damagePlayer(GAME_DAMAGE);
+      else if(hit&&target.bot&&target.bot.alive){
+        target.bot.hp=Math.max(0,target.bot.hp-GAME_DAMAGE);
+        if(target.bot.hp<=0){
+          target.bot.alive=false;scene.remove(target.bot.root);target.bot.nextRespawn=Infinity;
+          addKillFeed(bot.team==='blue'?'СОЮЗНИК':'ПРОТИВНИК',bot.weaponName);
+        }
+      }
+    }
+  }
+  // A dead player spectates a surviving CT teammate until the round is decided.
+  if(spectatorMode){
+    if(!spectatorBot||!spectatorBot.alive)spectatorBot=bots.find(b=>b.alive&&b.team===playerTeam)||null;
+    if(spectatorBot){
+      const p=spectatorBot.root.position, a=spectatorBot.root.rotation.y;
+      camera.position.set(p.x-Math.sin(a)*3.2,2.25,p.z-Math.cos(a)*3.2);
+      camera.lookAt(p.x,1.35,p.z);
+    }
+  }
+  const alliesAlive=bots.some(b=>b.alive&&b.team===playerTeam);
+  const enemiesAlive=bots.some(b=>b.alive&&b.team===enemyTeam);
+  if(!enemiesAlive)endRound(true);
+  else if(!alliesAlive&&!playerAlive)endRound(false);
+}
+let previous=performance.now(),hudClock=0;
+function animate(now){
+  requestAnimationFrame(animate);
+  const dt=Math.min((now-previous)/1000,.04);previous=now;
+  if(pauseMenuOpen){renderer.render(scene,camera);return;}
+  updateOnlinePlayers(dt,now);
+  onlineStateClock+=dt;
+  if(onlineStateClock>=.08){
+    onlineStateClock=0;
+    if(matchActive&&!matchEnded&&playerAlive&&!aimLabActive){
+      window.fableOnlineSend?.({type:'state',x:camera.position.x,y:camera.position.y,z:camera.position.z,yaw:camera.rotation.y,pitch:camera.rotation.x,moving:move.forward||move.back||move.left||move.right,eyeHeight:move.crouch?1.12:1.7,crouching:move.crouch,grounded,weapon,health,armor,ammo,reserve,alive:playerAlive});
+    }
+  }
+  if(matchActive&&roundFreezeSeconds>0){
+    roundFreezeSeconds=Math.max(0,roundFreezeSeconds-dt);
+    buySeconds=Math.max(0,buySeconds-dt);
+    if(buyMenuOpen)$('#buyTimer').textContent=formatTime(buySeconds);
+    if(roundFreezeSeconds===0){notify('БОЙ НАЧАЛСЯ');}
+  }else if(matchActive&&buySeconds>0){buySeconds=Math.max(0,buySeconds-dt);if(buyMenuOpen)$('#buyTimer').textContent=formatTime(buySeconds);}
+  if(matchActive&&buySeconds<=0&&buyMenuOpen){closeBuyMenu();notify('ВРЕМЯ ПОКУПКИ ЗАКОНЧИЛОСЬ');}
+  if(aimLabActive&&matchActive&&!matchEnded)updateAimLabTargets(now);
+  if(!spawnEditorActive&&(controls.isLocked||touchControlsActive)&&matchActive&&!matchEnded&&roundFreezeSeconds<=0){
+    const forward=Number(move.forward)-Number(move.back),side=Number(move.right)-Number(move.left);
+    const movingInput=forward!==0||side!==0;
+    const targetMoveBlend=playerAlive&&movingInput?1:0;
+    playerMoveBlend+=(targetMoveBlend-playerMoveBlend)*Math.min(1,dt*(targetMoveBlend?10:7));
+    const speed=(move.crouch?3.1:(move.shift?7.8:5.2))*dt;
+    const len=Math.hypot(forward,side)||1;
+    if(playerAlive){
+      const oldX=camera.position.x,oldZ=camera.position.z;
+      const moving=movingInput;
+      setLoop('footsteps',moving,.32);
+      if(forward)controls.moveForward(forward/len*speed);
+      if(side)controls.moveRight(side/len*speed);
+      if(collides(camera.position.x,oldZ))camera.position.x=oldX;
+      if(collides(camera.position.x,camera.position.z))camera.position.z=oldZ;
+      velocityY-=16*dt;camera.position.y+=velocityY*dt;
+      const floorEye=((selectedMap==='custom'||selectedMap==='dust2')||selectedMap==='dust2'?customMapGroundY(camera.position.x,camera.position.z):0)+(move.crouch?1.12:1.7);
+      if(camera.position.y<floorEye){camera.position.y=floorEye;velocityY=0;grounded=true;}
+      if(grounded)camera.position.y+=(floorEye-camera.position.y)*Math.min(1,dt*16);
+      if(grounded&&moving)playerWalkPhase+=dt*(move.shift?13:move.crouch?6:9);
+      playerStrafeLean+=(side*.035-playerStrafeLean)*Math.min(1,dt*8);
+    }
+    if((mouseFireHeld||touchFireHeld)&&playerAlive)shoot();
+    if(!playerAlive||(!forward&&!side))setLoop('footsteps',false);
+    if(!aimLabActive)updateBots(dt,now);matchSeconds-=dt;
+    if(matchSeconds<=0){if(aimLabActive){matchSeconds=3600;}else if(isOnlineMatch){if(window.fableOnlineIsHost&&!onlineTimeoutSent){onlineTimeoutSent=true;window.fableOnlineSend?.({type:'round_timeout'});}}else endRound(bots.filter(b=>b.alive&&b.team===playerTeam).length+(playerAlive?1:0)>bots.filter(b=>b.alive&&b.team===enemyTeam).length);}
+    // Weapon sway is cosmetic; the camera is never rotated by the firing animation.
+    recoilKick=Math.max(0,recoilKick-dt*(weapon===1?1.15:1.7));
+    recoilSide*=Math.max(0,1-dt*9);recoilRoll*=Math.max(0,1-dt*10);
+    cameraRecoil=Math.max(0,cameraRecoil-dt*.055);shotBloom=Math.max(0,shotBloom-dt*.012);
+    const recoilDelta=cameraRecoil-appliedCameraRecoil;
+    camera.rotation.x=clamp(camera.rotation.x+recoilDelta,-1.35,1.35);appliedCameraRecoil=cameraRecoil;
+    const walkWave=Math.sin(playerWalkPhase),walkDouble=Math.sin(playerWalkPhase*2);
+    const moveBob=playerMoveBlend*(move.crouch ? .012 : .026);
+    const jumpOffset=grounded?0:clamp((camera.position.y-(move.crouch?1.12:1.7))*.035,-.035,.045);
+    gun.position.y=-.12+walkDouble*moveBob*.55+Math.sin(now*.004)*.002-recoilKick*.62-jumpOffset;
+    gun.position.z=recoilKick*.9+Math.abs(walkWave)*playerMoveBlend*.025;
+    gun.position.x=.1+walkWave*moveBob*.45+recoilSide;
+    gun.rotation.x=-recoilKick*1.35+walkDouble*playerMoveBlend*.018;
+    gun.rotation.y=walkWave*playerMoveBlend*.018;
+    gun.rotation.z=recoilRoll-playerStrafeLean*.42+walkWave*playerMoveBlend*.012;
+    arms.position.set(playerStrafeLean*.18,move.crouch?-.10:0,Math.abs(walkWave)*playerMoveBlend*.018);
+    arms.rotation.set(walkDouble*playerMoveBlend*.012,-playerStrafeLean*.18,playerStrafeLean*.65+walkWave*playerMoveBlend*.012);
+    if(inspectTimer>0){
+      inspectTimer=Math.max(0,inspectTimer-dt);
+      const p=1-inspectTimer/1.15;
+      const wave=Math.sin(Math.PI*p);
+      if(weapon===3){
+        knife.rotation.y=wave*.72;
+        knife.rotation.x=-wave*.38;
+        knife.position.y=wave*.12;
+      }else{
+        gun.rotation.y=wave*.62;
+        gun.rotation.x+=wave*.18;
+        gun.rotation.z+=wave*.12;
+        gun.position.x+=wave*.22;
+        gun.position.y+=wave*.10;
+        gun.position.z-=wave*.18;
+      }
+    }else{
+      knife.rotation.set(0,0,0);
+      knife.position.y=0;
+      gun.rotation.y=0;
+    }
+    hudClock+=dt;if(hudClock>.25){hudClock=0;$('#timer').textContent=formatTime(matchSeconds);}
+  }
+  renderer.render(scene,camera);
+}
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();if(renderer.domElement.parentElement===menuCharacterStage)sizeMenuCharacterView();else{renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio||1,touchControlsActive?1:1.25));}});
+hudUpdate();requestAnimationFrame(animate);
+
+
+function purchaseItem(item){
+  if(!buyMenuOpen||!matchActive||item.disabled||buySeconds<=0){
+    $('#buyMessage').textContent='Покупка сейчас недоступна';return;
+  }
+  if(money<item.price){
+    $('#buyMessage').textContent='Не хватает $'+(item.price-money)+' для покупки';return;
+  }
+  if(item.action==='armor'){armor=100;hasHelmet=false;}
+  else if(item.action==='helmet'){armor=100;hasHelmet=true;}
+  else if(item.action==='ak'){
+    ownedWeapons.add(1);persistOwnedWeapons();ammoPools[1]={ammo:30,reserve:90};setWeapon(1);
+  }
+  else if(item.action==='usp'){
+    ownedWeapons.add(2);persistOwnedWeapons();ammoPools[2]={ammo:12,reserve:36};setWeapon(2);
+  }
+  else if(item.action.startsWith('weapon_')){
+    const id=Number(item.action.slice(7)),def=weaponDefs[id];
+    if(!def){ $('#buyMessage').textContent='Оружие пока недоступно';return; }
+    ownedWeapons.add(id);persistOwnedWeapons();ammoPools[id]={ammo:def.mag,reserve:def.reserve};setWeapon(id);
+  }
+  else if(item.action==='ammo'){
+    const pool=ammoPools[weapon],def=weaponDefs[weapon];
+    if(!pool||!def||weapon===3){$('#buyMessage').textContent='Для этого предмета нет боезапаса';return;}
+    if(pool.reserve>=def.reserve){$('#buyMessage').textContent='Запас патронов уже полный';return;}
+    pool.reserve=def.reserve;reserve=pool.reserve;ammo=pool.ammo;
+  }
+  else if(item.action==='medkit'){if(health>=100){$('#buyMessage').textContent='Здоровье уже полное';return;}health=Math.min(100,health+50);}
+  else {$('#buyMessage').textContent='Этот предмет пока не добавлен в игру';return;}
+  money-=item.price;playSound('weapon_buy',.65);
+  $('#buyMessage').textContent='КУПЛЕНО: '+item.name;
+  hudUpdate();renderBuyMenu();
+}
+function openBuyMenu(){
+  if(!matchActive||matchEnded||buySeconds<=0||!playerAlive||buyMenuOpen)return;
+  buyMenuOpen=true;buyMenu.classList.add('open');buyMenu.setAttribute('aria-hidden','false');
+  renderBuyMenu();controls.unlock();menu.style.display='none';hud.style.display='block';
+}
+function closeBuyMenu(){
+  if(!buyMenuOpen)return;
+  buyMenuOpen=false;buyMenu.classList.remove('open');buyMenu.setAttribute('aria-hidden','true');
+  if(matchActive&&!matchEnded&&playerAlive)controls.lock();
+}
+document.querySelector('#buyClose').addEventListener('click',closeBuyMenu);
+document.querySelector('#buyShortcut').addEventListener('click',openBuyMenu);
+document.addEventListener('click',event=>{if(event.target.closest('button'))playSound('menu_click',.3);});
+document.querySelectorAll('.buy-tabs button').forEach(button=>button.addEventListener('click',()=>{
+  buyTab=button.dataset.tab;document.querySelectorAll('.buy-tabs button').forEach(b=>b.classList.toggle('active',b===button));selectedBuyItem=null;renderBuyMenu();
+}));
+document.querySelector('#buyPurchase').addEventListener('click',()=>{if(selectedBuyItem)purchaseItem(selectedBuyItem);});
++(base+ctBonus));}
 let velocityY=0, grounded=true, lastShot=0, playerInvulnerableUntil=0;
 let playerMoveBlend=0,playerWalkPhase=0,playerStrafeLean=0;
 let playerAlive=true, spectatorMode=false, spectatorBot=null;
