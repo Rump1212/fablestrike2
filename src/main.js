@@ -241,7 +241,7 @@ const aimLabTargets=[];let aimLabActive=false,aimLabWeaponIndex=0,aimLabShots=0,
 const aimLabWeaponIds=[1,2,4,5,6,7,8,9,10];
 const aimLabWeaponNames=['AK-47','USP-S','GLOCK-18','DESERT EAGLE','UMP-45','M4A1-S','AWP','MP7','P90'];
 const storedMap=localStorage.getItem('rebornMap');
-const selectedMap=['urban','factory','custom','aimlab'].includes(storedMap)?storedMap:'sandstone';
+const selectedMap=['urban','factory','custom','dust2','aimlab'].includes(storedMap)?storedMap:'sandstone';
 let ctSpawnPoints=[],tSpawnPoints=[];
 if(selectedMap==='aimlab'){
  const floor=material(0x182b36),wall=material(0x263e4b),trim=material(0x3e6474);
@@ -432,12 +432,13 @@ function createAimLabPanel(){if(aimLabPanel)aimLabPanel.remove();aimLabPanel=doc
 function aimLabShoot(){const now=performance.now(),p=weaponDefs[weapon];if(!p||weapon===3||now-aimLabLastShot<p.delay)return;aimLabLastShot=now;aimLabShots++;raycaster.setFromCamera(new THREE.Vector2((Math.random()-.5)*p.spread,(Math.random()-.5)*p.spread),camera);raycaster.far=90;const hits=raycaster.intersectObjects(aimLabTargets,true);if(hits.length){const target=aimLabTargets.find(t=>t===hits[0].object.parent);if(target){aimLabHits++;resetAimLabTarget(target);}}aimLabRefresh();}
 function clearAimLabPanel(){if(aimLabPanel){aimLabPanel.remove();aimLabPanel=null;}aimLabActive=false;}
 const CUSTOM_MAP_URL='https://fable-strike-api.kvana6200.workers.dev/assets/custom-map.glb';
+const DUST2_MAP_URL='https://raw.githubusercontent.com/kvana6200-bit/fablestrike2/main/assets/maps/my_map/CS_DUst2.glb';
 let customMapPromise=null;
 let customMapFloorMeshes=[];
 let customMapMainFloor=null;
 const customMapGroundRay=new THREE.Raycaster();
 function customMapGroundY(x,z){
-  if(selectedMap!=='custom'||!customMapFloorMeshes.length)return 0;
+  if(!['custom','dust2'].includes(selectedMap)||!customMapFloorMeshes.length)return 0;
   customMapGroundRay.set(new THREE.Vector3(x,100000,z),new THREE.Vector3(0,-1,0));
   customMapGroundRay.far=200000;
   const hits=customMapGroundRay.intersectObjects(customMapFloorMeshes,false);
@@ -473,7 +474,7 @@ async function loadCustomMap(){
       return 'https://raw.githubusercontent.com/kvana6200-bit/fablestrike2/main/assets/maps/my_map/textures/'+encodeURIComponent(filename).replace(/%2F/gi,'/');
     });
     const loader=new GLTFLoader(manager);
-    loader.load(CUSTOM_MAP_URL,gltf=>{
+    loader.load(selectedMap==='dust2'?DUST2_MAP_URL:CUSTOM_MAP_URL,gltf=>{
       try{
         mapRoot.clear();solids.length=0;mapRoot.scale.setScalar(1);mapRoot.position.set(0,0,0);
         const model=gltf.scene;mapRoot.add(model);mapRoot.updateMatrixWorld(true);
@@ -1341,8 +1342,8 @@ function shoot(){
   // Recoil moves the weapon model only; camera orientation remains controlled by mouse input.
 }
 async function startMatch(){
-  if(selectedMap==='custom'){
-    try{notify('ЗАГРУЗКА ПОЛЬЗОВАТЕЛЬСКОЙ КАРТЫ…');await loadCustomMap();}
+  if(selectedMap==='custom'||selectedMap==='dust2'){
+    try{notify(selectedMap==='dust2'?'ЗАГРУЗКА CS DUST 2…':'ЗАГРУЗКА ПОЛЬЗОВАТЕЛЬСКОЙ КАРТЫ…');await loadCustomMap();}
     catch(error){console.error(error);notify('ОШИБКА КАРТЫ: '+error.message);throw error;}
   }
   setLoop('menu_music',false);
