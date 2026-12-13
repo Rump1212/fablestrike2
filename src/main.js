@@ -1376,7 +1376,7 @@ function onlineApplyRoundEnd(data){
   if(!isOnlineMatch||!matchActive)return;
   matchActive=false;onlineTimeoutSent=false;roundsBlue=Number(data.score?.CT)||0;roundsRed=Number(data.score?.T)||0;
   const onlineWon=data.winner===(playerTeam==='blue'?'CT':'T');
-  if(data.winner){if(onlineWon)lossStreak=0;else lossStreak=Math.min(4,lossStreak+1);const reward=onlineWon?2300:[1400,1900,2400,2900,3400][lossStreak-1];addMoney(reward);notify((onlineWon?'РАУНД ЗА ВАМИ':'РАУНД ЗА ПРОТИВНИКОМ')+' · +playSound('round_lose',.65);notify(data.winner?(data.winner===(playerTeam==='blue'?'CT':'T')?'РАУНД ЗА ВАМИ':'РАУНД ЗА ПРОТИВНИКОМ'):'НИЧЬЯ В РАУНДЕ');
+  if(data.winner){if(onlineWon)lossStreak=0;else lossStreak=Math.min(4,lossStreak+1);const reward=onlineWon?2300:[1400,1900,2400,2900,3400][lossStreak-1];addMoney(reward);notify((onlineWon?'РАУНД ЗА ВАМИ':'РАУНД ЗА ПРОТИВНИКОМ')+' · +$'+reward);playSound('round_lose',.65);notify(data.winner?(data.winner===(playerTeam==='blue'?'CT':'T')?'РАУНД ЗА ВАМИ':'РАУНД ЗА ПРОТИВНИКОМ'):'НИЧЬЯ В РАУНДЕ');}
   if(roundsBlue>=13||roundsRed>=13){endMatch(playerTeam==='blue'?roundsBlue>roundsRed:roundsRed>roundsBlue);return;}
   if(window.fableOnlineIsHost)setTimeout(()=>window.fableOnlineSend?.({type:'next_round'}),2300);
 }
