@@ -1156,28 +1156,31 @@ if(selectedMap==='sandstone'){
   tSpawnPoints=tSpawnPoints.map(([x,z])=>[x*sandstoneScale,z*sandstoneScale]);
 }
 function chooseSpawn(team,exclude=null,occupied=[]){
-  const fallback=team==='blue'
+  const safeTeam=team==='blue'?'blue':'red';
+  const fallback=safeTeam==='blue'
     ?[[0,20],[-2,20],[2,20],[0,17]]
     :[[0,-20],[-2,-20],[2,-20],[0,-17]];
-  const source=team==='blue'?ctSpawnPoints:tSpawnPoints;
-  // Ignore malformed saved/editor points. Never index list[0] when a map
-  // has not finished loading or its spawn list was cleared.
+  const source=safeTeam==='blue'?ctSpawnPoints:tSpawnPoints;
   const list=Array.isArray(source)
     ?source.filter(p=>Array.isArray(p)&&p.length>=2&&Number.isFinite(Number(p[0]))&&Number.isFinite(Number(p[1])))
       .map(p=>[Number(p[0]),Number(p[1]),Number.isFinite(Number(p[2]))?Number(p[2]):0])
     :[];
+  // Всегда используем непустой набор точек, даже если карта или редактор
+  // вернули пустой/повреждённый список.
   const poolBase=list.length?list:fallback;
+  const safeOccupied=Array.isArray(occupied)?occupied.filter(o=>o&&Number.isFinite(Number(o.x))&&Number.isFinite(Number(o.z))):[];
   const available=poolBase.filter(p=>
-    (!exclude||Math.hypot(p[0]-exclude.x,p[1]-exclude.z)>2.5)&&
-    occupied.every(o=>o&&Number.isFinite(o.x)&&Number.isFinite(o.z)&&Math.hypot(p[0]-o.x,p[1]-o.z)>=1.25)
+    (!exclude||Math.hypot(p[0]-Number(exclude.x),p[1]-Number(exclude.z))>2.5)&&
+    safeOccupied.every(o=>Math.hypot(p[0]-Number(o.x),p[1]-Number(o.z))>=1.25)
   );
   const pool=available.length?available:poolBase;
-  const ranked=pool.map(p=>({p,space:occupied.length?Math.min(...occupied.filter(o=>o&&Number.isFinite(o.x)&&Number.isFinite(o.z)).map(o=>Math.hypot(p[0]-o.x,p[1]-o.z))):Infinity}));
+  const ranked=pool.map(p=>({p,space:safeOccupied.length?Math.min(...safeOccupied.map(o=>Math.hypot(p[0]-Number(o.x),p[1]-Number(o.z)))):Infinity}));
   ranked.sort((a,b)=>b.space-a.space);
   const bestSpace=ranked[0]?.space??0;
   const best=ranked.filter(v=>v.space>=bestSpace-.05);
-  const p=best[Math.floor(Math.random()*best.length)]?.p||poolBase[0]||fallback[0];
-  return [p[0],p[1],p[2]||0];
+  const chosen=best.length?best[Math.floor(Math.random()*best.length)]?.p:null;
+  const p=Array.isArray(chosen)?chosen:(Array.isArray(poolBase[0])?poolBase[0]:fallback[0]);
+  return [Number.isFinite(p[0])?p[0]:fallback[0][0],Number.isFinite(p[1])?p[1]:fallback[0][1],Number.isFinite(p[2])?p[2]:0];
 }
 function reserveSpawn(team,occupied){
   const p=chooseSpawn(team,null,occupied[team]);
