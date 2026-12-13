@@ -1527,3 +1527,63 @@ html,body{
 }
 #menu .menu-v3 .cs-play-button{min-width:0;overflow:visible}
 #menu .menu-v3 .cs-nav-item{min-width:0;overflow:visible}
+
+/* In-match HUD inspired by the supplied Counter-Strike screenshot. */
+#hud.cs-match-hud{font-family:Arial,Helvetica,sans-serif;color:#f4f6f7}
+#hud.cs-match-hud .topline{
+  top:0;left:50%;right:auto;transform:translateX(-50%);width:auto;height:42px;
+  padding:4px 16px;display:flex;align-items:center;justify-content:center;gap:12px;
+  background:linear-gradient(180deg,#071019d9,#07101970);border-bottom:1px solid #ffffff24;
+  letter-spacing:0;text-shadow:0 1px 3px #000;white-space:nowrap
+}
+#hud.cs-match-hud .brand{display:none}
+#hud.cs-match-hud .team-score{display:flex;align-items:center;gap:9px;min-width:0;font-size:17px}
+#hud.cs-match-hud .team-score b{color:#fff;font-size:19px}
+#hud.cs-match-hud .team-score small{font-size:9px;color:#c9d4db;letter-spacing:1px}
+#hud.cs-match-hud .round-info{display:flex;align-items:center;gap:9px;font-size:10px;line-height:1;color:#e3e9ec}
+#hud.cs-match-hud .round-info b{font-size:9px;color:#b9c9d1}
+#hud.cs-match-hud .round-info #timer{font-size:13px;font-weight:900;color:#fff}
+#hud.cs-match-hud .cs-radar{
+ position:absolute;top:14px;left:14px;width:132px;height:132px;border-radius:50%;
+ overflow:hidden;border:2px solid #d5e0e5aa;background:radial-gradient(circle,#223c3aee 0 12%,#142a2bdf 65%,#0b171dcc 100%);
+ box-shadow:0 2px 12px #000a,inset 0 0 0 1px #0008
+}
+#hud.cs-match-hud .radar-grid{position:absolute;inset:0;background:
+ linear-gradient(90deg,transparent 49.4%,#b5d1c733 50%,transparent 50.6%),
+ linear-gradient(0deg,transparent 49.4%,#b5d1c733 50%,transparent 50.6%),
+ repeating-radial-gradient(circle at center,transparent 0 20px,#b5d1c72a 21px 22px,transparent 23px 40px);
+}
+#hud.cs-match-hud .radar-grid:before,#hud.cs-match-hud .radar-grid:after{content:"";position:absolute;background:#c0d1cb66}
+#hud.cs-match-hud .radar-grid:before{width:120%;height:5px;left:-10%;top:35%;transform:rotate(-28deg)}
+#hud.cs-match-hud .radar-grid:after{height:120%;width:5px;top:-10%;left:62%;transform:rotate(21deg)}
+#hud.cs-match-hud .radar-sweep{position:absolute;inset:0;border-radius:50%;background:conic-gradient(from 15deg,transparent 0 300deg,#8fc9a033 360deg)}
+#hud.cs-match-hud .radar-player{position:absolute;left:50%;top:50%;width:0;height:0;transform:translate(-50%,-50%);border-left:6px solid transparent;border-right:6px solid transparent;border-bottom:14px solid #f4e7a5;filter:drop-shadow(0 1px 2px #000)}
+#hud.cs-match-hud .radar-north{position:absolute;top:4px;left:calc(50% - 3px);font-size:8px;font-weight:900;color:#e9f2ef;text-shadow:0 1px 2px #000}
+#hud.cs-match-hud .cs-money{position:absolute;top:153px;left:17px;color:#c7e2a5;font-size:13px;font-weight:900;text-shadow:0 1px 3px #000;letter-spacing:.3px}
+#hud.cs-match-hud .bottom{
+ left:0;right:0;bottom:0;padding:12px 20px 14px;display:flex;align-items:flex-end;gap:18px;
+ background:linear-gradient(0deg,#071019d9,#07101966 72%,transparent);text-shadow:0 1px 3px #000
+}
+#hud.cs-match-hud .stat{display:flex;align-items:center;gap:7px;min-width:0;padding:0 2px}
+#hud.cs-match-hud .hud-stat-icon{font-size:23px;line-height:1;color:#d9e3e8;text-shadow:0 1px 4px #000}
+#hud.cs-match-hud .health .hud-stat-icon{color:#e8e8d5}
+#hud.cs-match-hud .stat small{font-size:8px;letter-spacing:.8px;color:#c8d2d7}
+#hud.cs-match-hud .stat strong{font-size:19px;line-height:1.2;color:#fff}
+#hud.cs-match-hud .health strong{color:#fff}
+#hud.cs-match-hud .armor strong{color:#d8e6ee}
+#hud.cs-match-hud .weapon{margin-left:auto;min-width:120px;padding:3px 8px 3px 12px;text-align:right;border-left:0;background:transparent}
+#hud.cs-match-hud .weapon small{font-size:10px;letter-spacing:1px;color:#dce4e8}
+#hud.cs-match-hud .weapon strong{font-size:18px;color:#fff}
+#hud.cs-match-hud #buyShortcut{position:absolute;top:10px;right:14px;pointer-events:auto;z-index:3;opacity:.72;font-size:9px;padding:5px 8px}
+#hud.cs-match-hud #killFeed{top:52px;right:14px}
+#hud.cs-match-hud #toast{top:50px}
+@media(max-width:600px){
+ #hud.cs-match-hud .cs-radar{width:94px;height:94px;top:10px;left:10px}
+ #hud.cs-match-hud .cs-money{top:110px;left:12px;font-size:11px}
+ #hud.cs-match-hud .bottom{padding:9px 10px 12px;gap:10px}
+ #hud.cs-match-hud .stat strong{font-size:16px}
+ #hud.cs-match-hud .hud-stat-icon{font-size:19px}
+ #hud.cs-match-hud .weapon{min-width:90px;padding-right:2px}
+ #hud.cs-match-hud .weapon strong{font-size:16px}
+ #hud.cs-match-hud .topline{gap:7px;padding-inline:8px}
+}
