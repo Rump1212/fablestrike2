@@ -1506,3 +1506,24 @@ html,body{
   #buyMenu .cs2-buy-preview{grid-column:2;max-height:230px}
   #buyMenu .cs2-preview-stage{display:none}
 }
+
+
+/* Sidebar labels: keep long Russian captions readable inside the narrow icon rail. */
+#menu .menu-v3 .cs-nav-item>span:last-child,
+#menu .menu-v3 .cs-play-button>span:last-child{
+  display:block;
+  width:100%;
+  max-width:100%;
+  min-width:0;
+  padding-inline:1px;
+  box-sizing:border-box;
+  white-space:normal;
+  overflow-wrap:anywhere;
+  word-break:normal;
+  text-align:center;
+  line-height:1.2;
+  font-size:7px;
+  letter-spacing:.25px;
+}
+#menu .menu-v3 .cs-play-button{min-width:0;overflow:visible}
+#menu .menu-v3 .cs-nav-item{min-width:0;overflow:visible}
