@@ -1776,7 +1776,7 @@ function animate(now){
   }
   renderer.render(scene,camera);
 }
-addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();if(renderer.domElement.parentElement===menuCharacterStage)sizeMenuCharacterView();else{renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio||1,touchControlsActive?1:1.25));}});
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio||1,touchControlsActive?1:1.25));});
 hudUpdate();requestAnimationFrame(animate);
 
 
