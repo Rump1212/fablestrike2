@@ -908,9 +908,19 @@ for(const [idText,file] of Object.entries(importedWeaponFiles)){
   weaponModelLoader.load(
     new URL('../assets/weapons/'+file,import.meta.url).href,
     gltf=>{
-      const model=gltf.scene;
+      // Keep the GLB's complete weapon+hands hierarchy, but move its
+      // geometric center to the pivot so camera-local transforms work reliably.
+      const model=new THREE.Group();
       model.name='firstPersonWeapon_'+id;
-      model.traverse(part=>{
+      const geometryRoot=gltf.scene;
+      geometryRoot.name='firstPersonWeaponGeometry_'+id;
+      geometryRoot.updateMatrixWorld(true);
+      const geometryBounds=new THREE.Box3().setFromObject(geometryRoot);
+      if(!geometryBounds.isEmpty()){
+        const geometryCenter=geometryBounds.getCenter(new THREE.Vector3());
+        geometryRoot.position.sub(geometryCenter);
+      }
+      geometryRoot.traverse(part=>{
         if(part.isMesh){
           part.frustumCulled=false;
           part.castShadow=false;
@@ -922,6 +932,7 @@ for(const [idText,file] of Object.entries(importedWeaponFiles)){
           }
         }
       });
+      model.add(geometryRoot);
       importedWeaponRoot.add(model);
       importedWeaponModels.set(id,model);
       applyHandsTransform(id);
