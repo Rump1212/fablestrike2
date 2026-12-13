@@ -91,7 +91,7 @@ function leaveGameplayTouchUI(){if(touchControlsRoot)touchControlsRoot.classList
 // The module may finish loading after the GO click; the first click in the
 // live game is then used to acquire pointer lock.
 renderer.domElement.addEventListener('click',()=>{
-  if(matchActive&&!matchEnded&&!controls.isLocked)controls.lock();
+  if(matchActive&&!matchEnded&&!controls.isLocked&&!spawnEditorActive)controls.lock();
 });
 // Stable FPS camera: allow looking up/down, but never let the view flip over.
 controls.minPolarAngle = 0.35;
