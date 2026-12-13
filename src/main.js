@@ -1141,7 +1141,7 @@ function updateBuyPreview(item){
   document.querySelectorAll('.buy-card').forEach(card=>card.classList.toggle('selected',Number(card.dataset.index)===((buyItems[buyTab]||[]).indexOf(item))));
 }
 function renderBuyMenu(){
-  $('#buyMoney').textContent='
+  $('#buyMoney').textContent='$'+money;
   $('#buyTimer').textContent=formatTime(buySeconds);
   $('#buyTeamLabel').textContent='СТОРОНА · '+(playerTeam==='blue'?'КТ':'Т');
   buyGrid.innerHTML='';
