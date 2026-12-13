@@ -1115,7 +1115,7 @@ let toastTimer=0;
 function notify(s){toast.textContent=s;clearTimeout(toastTimer);toastTimer=setTimeout(()=>toast.textContent='',1800);}
 function addKillFeed(killerName,weaponName){const feed=$('#killFeed');if(!feed)return;const row=document.createElement('div');row.className='kill-row';const killer=document.createElement('b');killer.textContent=killerName;const icon=document.createElement('span');icon.className='kill-weapon';icon.textContent=weaponName==='USP-S'?'◆':'▰';const victim=document.createElement('span');victim.textContent='БОТ';row.append(killer,icon,victim);feed.prepend(row);while(feed.children.length>5)feed.lastElementChild.remove();setTimeout(()=>{row.classList.add('fade');setTimeout(()=>row.remove(),500);},5000);}
 function hudUpdate(){
-  $('#health').textContent=Math.round(health); $('#armor').textContent=Math.round(armor); $('#kills').textContent=aimLabActive?aimLabHits:kills; $('#deaths').textContent=aimLabActive?Math.max(0,aimLabShots-aimLabHits):deaths;
+  $('#health').textContent=Math.round(health); $('#armor').textContent=Math.round(armor);
   $('#ammo').textContent=aimLabActive?'∞':weapon===3?'∞':ammo+' / '+reserve;
   $('#weaponName').textContent=weaponDefs[weapon].name;
   $('#timer').textContent=formatTime(matchSeconds);
