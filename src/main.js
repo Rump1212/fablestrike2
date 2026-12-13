@@ -1352,7 +1352,7 @@ function shoot(){
     const candidates=bots.filter(b=>b.alive&&b.team===enemyTeam);
     const target=candidates.map(b=>({b,d:camera.position.distanceTo(b.root.position)})).filter(o=>o.d<2.7).sort((a,b)=>a.d-b.d)[0];
     if(target){target.b.hp=Math.max(0,target.b.hp-GAME_DAMAGE);if(target.b.hp<=0)killBot(target.b);else notify('ПОПАДАНИЕ');}else notify('СЛИШКОМ ДАЛЕКО');
-    knife.rotation.x=-.8;setTimeout(()=>knife.rotation.x=0,130);return;
+    return;
   }
   if(ammo<=0){notify('НЕТ ПАТРОНОВ — НАЖМИ R');return;}
   const shotSounds={1:'gunshot_ak',2:'gunshot_usp',4:'gunshot_glock',5:'gunshot_deagle',6:'gunshot_ump45',7:'gunshot_m4a1s',10:'gunshot_p90'};
