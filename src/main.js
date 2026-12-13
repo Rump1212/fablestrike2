@@ -621,8 +621,9 @@ function persistOwnedWeapons(){
 }
 function resetRoundAmmo(newMatch=false){
   // Инвентарь хранится всю текущую игровую сессию и переживает смену оружия/раунда.
-  if(newMatch){ownedWeapons=new Set([2]);persistOwnedWeapons();}
-  else{ownedWeapons=readOwnedWeapons();}
+  // Keep purchased weapons for the whole browser session, including a new match.
+  ownedWeapons=readOwnedWeapons();
+  if(!ownedWeapons.has(2)){ownedWeapons.add(2);persistOwnedWeapons();}
   if(!ownedWeapons.has(2))ownedWeapons.add(2);
   for(const id of Object.keys(ammoPools))delete ammoPools[id];
   for(const id of ownedWeapons){
@@ -1451,6 +1452,8 @@ function setWeapon(n){
   }
   if(weapon!==n&&matchActive)playSound(n===2?'draw_usp':'weapon_switch',.45);
   saveActiveWeaponAmmo();
+  // Clear only the previous gun's accumulated recoil when changing slots.
+  recoilPitch=0;recoilYaw=0;recoilVisualKick=0;shotsInBurst=0;
   weapon=n;reloading=false;reloadToken++;if(n!==8)setAwpScope(false);
   if(n!==3){
     const def=weaponDefs[n];
@@ -1603,15 +1606,15 @@ function shoot(){
   window.fableOnlineSend?.({type:'action',action:'fire'});
   if(weapon!==3){
     const recoilProfiles={
-      1:{pitch:.034,yaw:.010,spread:1.0,recovery:1.35}, // AK-47: тяжёлая очередь
-      2:{pitch:.018,yaw:.004,spread:.65,recovery:2.05}, // USP-S: контролируемая
-      4:{pitch:.022,yaw:.006,spread:.8,recovery:1.9},   // Glock
-      5:{pitch:.046,yaw:.011,spread:1.25,recovery:1.45},// Desert Eagle
-      6:{pitch:.023,yaw:.007,spread:.9,recovery:1.75},  // UMP-45
-      7:{pitch:.026,yaw:.006,spread:.8,recovery:1.8},   // M4A1-S
-      8:{pitch:.075,yaw:.003,spread:.35,recovery:1.15}, // AWP
-      9:{pitch:.019,yaw:.006,spread:.85,recovery:2.0},  // MP7
-      10:{pitch:.020,yaw:.008,spread:1.0,recovery:1.9}  // P90
+      1:{pitch:.052,yaw:.014,spread:1.0,recovery:.72}, // AK-47
+      2:{pitch:.030,yaw:.006,spread:.65,recovery:1.05}, // USP-S
+      4:{pitch:.034,yaw:.008,spread:.8,recovery:.98},   // Glock
+      5:{pitch:.068,yaw:.015,spread:1.25,recovery:.78}, // Desert Eagle
+      6:{pitch:.036,yaw:.009,spread:.9,recovery:.92},  // UMP-45
+      7:{pitch:.039,yaw:.008,spread:.8,recovery:.95},  // M4A1-S
+      8:{pitch:.095,yaw:.004,spread:.35,recovery:.62}, // AWP
+      9:{pitch:.030,yaw:.008,spread:.85,recovery:1.05},// MP7
+      10:{pitch:.032,yaw:.010,spread:1.0,recovery:1.0} // P90
     };
     const profile=recoilProfiles[weapon]||recoilProfiles[2];
     if(now-lastRecoilShot>260)shotsInBurst=0;
@@ -1623,7 +1626,7 @@ function shoot(){
     recoilPitch+=vertical;
     recoilYaw+=horizontal;
     recoilRecoveryRate=profile.recovery;
-    recoilVisualKick=Math.min(.34,recoilVisualKick+vertical*2.6);
+    recoilVisualKick=Math.min(.55,recoilVisualKick+vertical*4.2);
     camera.rotation.x=clamp(camera.rotation.x+vertical,-1.25,1.25);
     camera.rotation.y+=horizontal;
   }
@@ -1960,9 +1963,9 @@ function animate(now){
     camera.rotation.y-=recoverYaw;
     recoilYaw-=recoverYaw;
   }else recoilYaw=0;
-  recoilVisualKick=Math.max(0,recoilVisualKick-dt*2.5);
-  importedWeaponRoot.position.set(0,-recoilVisualKick*.48,recoilVisualKick*.95);
-  importedWeaponRoot.rotation.x=-recoilVisualKick*.62;
+  recoilVisualKick=Math.max(0,recoilVisualKick-dt*1.65);
+  importedWeaponRoot.position.set(0,-recoilVisualKick*.72,recoilVisualKick*1.25);
+  importedWeaponRoot.rotation.x=-recoilVisualKick*.9;
   if(pauseMenuOpen){renderer.render(scene,camera);return;}
   updateOnlinePlayers(dt,now);
   onlineStateClock+=dt;
