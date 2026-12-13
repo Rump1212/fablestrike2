@@ -307,7 +307,7 @@ function chooseMode(mode){if(window.rebornGameLoaded)return;if(mode!=='1v1'&&mod
 modeButtons.one.addEventListener('click',()=>chooseMode('1v1'));
 modeButtons.four.addEventListener('click',()=>chooseMode('4v4'));
 let selectedMap=['urban','factory','custom','dust2','aimlab'].includes(localStorage.getItem('rebornMap'))?localStorage.getItem('rebornMap'):'sandstone';
-function chooseMap(map){if(window.rebornGameLoaded)return;if(!['sandstone','urban','factory','custom','dust2','aimlab'].includes(map))return;selectedMap=map;localStorage.setItem('rebornMap',selectedMap);renderMapTiles();}
+function chooseMap(map){if(!['sandstone','urban','factory','custom','dust2','aimlab'].includes(map))return;selectedMap=map;localStorage.setItem('rebornMap',selectedMap);renderMapTiles();}
 renderTeam();
 renderMode();
 const play=document.querySelector('#start');
