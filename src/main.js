@@ -1156,18 +1156,28 @@ if(selectedMap==='sandstone'){
   tSpawnPoints=tSpawnPoints.map(([x,z])=>[x*sandstoneScale,z*sandstoneScale]);
 }
 function chooseSpawn(team,exclude=null,occupied=[]){
-  const list=team==='blue'?ctSpawnPoints:tSpawnPoints;
-  const available=list.filter(([x,z])=>
-    (!exclude||Math.hypot(x-exclude.x,z-exclude.z)>2.5)&&
-    occupied.every(p=>Math.hypot(x-p.x,z-p.z)>=1.25)
+  const fallback=team==='blue'
+    ?[[0,20],[-2,20],[2,20],[0,17]]
+    :[[0,-20],[-2,-20],[2,-20],[0,-17]];
+  const source=team==='blue'?ctSpawnPoints:tSpawnPoints;
+  // Ignore malformed saved/editor points. Never index list[0] when a map
+  // has not finished loading or its spawn list was cleared.
+  const list=Array.isArray(source)
+    ?source.filter(p=>Array.isArray(p)&&p.length>=2&&Number.isFinite(Number(p[0]))&&Number.isFinite(Number(p[1])))
+      .map(p=>[Number(p[0]),Number(p[1]),Number.isFinite(Number(p[2]))?Number(p[2]):0])
+    :[];
+  const poolBase=list.length?list:fallback;
+  const available=poolBase.filter(p=>
+    (!exclude||Math.hypot(p[0]-exclude.x,p[1]-exclude.z)>2.5)&&
+    occupied.every(o=>o&&Number.isFinite(o.x)&&Number.isFinite(o.z)&&Math.hypot(p[0]-o.x,p[1]-o.z)>=1.25)
   );
-  const pool=available.length?available:list;
-  const ranked=pool.map(p=>({p,space:occupied.length?Math.min(...occupied.map(o=>Math.hypot(p[0]-o.x,p[1]-o.z))):Infinity}));
+  const pool=available.length?available:poolBase;
+  const ranked=pool.map(p=>({p,space:occupied.length?Math.min(...occupied.filter(o=>o&&Number.isFinite(o.x)&&Number.isFinite(o.z)).map(o=>Math.hypot(p[0]-o.x,p[1]-o.z))):Infinity}));
   ranked.sort((a,b)=>b.space-a.space);
   const bestSpace=ranked[0]?.space??0;
   const best=ranked.filter(v=>v.space>=bestSpace-.05);
-  const p=best[Math.floor(Math.random()*best.length)]?.p||list[0];
-  return [p[0],p[1]];
+  const p=best[Math.floor(Math.random()*best.length)]?.p||poolBase[0]||fallback[0];
+  return [p[0],p[1],p[2]||0];
 }
 function reserveSpawn(team,occupied){
   const p=chooseSpawn(team,null,occupied[team]);
