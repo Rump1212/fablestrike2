@@ -1343,12 +1343,7 @@ function shoot(){
   lastShot=now;
   window.fableOnlineSend?.({type:'action',action:'fire'});
   if(weapon!==3){
-    const rifle=[1,6,7,9,10].includes(weapon),sniper=weapon===8,heavy=weapon===5;
-    recoilKick=Math.min(recoilKick+(sniper?.11:rifle?.075:heavy?.085:.035),.30);
-    recoilSide+=(Math.random()-.5)*(rifle?.035:heavy?.028:.014);
-    recoilRoll+=(Math.random()-.5)*.018;
-    cameraRecoil=Math.min(cameraRecoil+(sniper?.028:rifle?.014:heavy?.018:.006),.16);
-    shotBloom=Math.min(shotBloom+(sniper?.0004:rifle?.0032:heavy?.004:.0012),.025);
+    // Анимации отдачи временно отключены.
   }
   if(weapon===3){
     playSound('knife_swing',.65);
@@ -1406,7 +1401,7 @@ async function startMatch(){
   setLoop('menu_music',false);
   aimLabActive=selectedMap==='aimlab';aimLabShots=0;aimLabHits=0;aimLabLastShot=0;aimLabWeaponIndex=0;
   kills=0;deaths=0;health=100;armor=0;money=START_MONEY;lossStreak=0;buySeconds=aimLabActive?0:15;roundFreezeSeconds=aimLabActive?0:6;hasHelmet=false;resetRoundAmmo(true);setWeapon(aimLabActive?1:2);playerAlive=true;spectatorMode=false;spectatorBot=null;gun.visible=!aimLabActive&&weapon!==3;arms.visible=!aimLabActive;knife.visible=!aimLabActive&&weapon===3;matchSeconds=aimLabActive?3600:100;matchEnded=false;matchActive=true;roundNumber=1;roundsBlue=0;roundsRed=0;
-  camera.rotation.order='YXZ';camera.rotation.set(0,0,0,'YXZ');recoilKick=0;recoilSide=0;recoilRoll=0;cameraRecoil=0;appliedCameraRecoil=0;shotBloom=0;
+  camera.rotation.order='YXZ';camera.rotation.set(0,0,0,'YXZ');
   const p=assignRoundSpawns();camera.position.set(p[0],1.7,p[1]);camera.rotation.y=Number(p[2])||0;hudUpdate();playSound('round_start',.8);
   if(aimLabActive){createAimLabPanel();for(const t of aimLabTargets)resetAimLabTarget(t);notify('AIM LAB · ПОПАДАЙ ПО СВЕТЯЩИМСЯ СФЕРАМ');}else{clearAimLabPanel();notify('ЗАКУПКА · СТАРТ ЧЕРЕЗ 6 СЕКУНД');}
   menu.style.display='none';hud.style.display='block';enterGameplay();
@@ -1487,7 +1482,7 @@ addEventListener('keydown',e=>{
   if(e.code==='Escape'&&buyMenuOpen){e.preventDefault();closeBuyMenu();return;}
   if(e.code==='Escape'&&matchActive&&!matchEnded){e.preventDefault();e.stopImmediatePropagation();openExitConfirm();return;}
   if(e.code==='KeyR')reload();
-  if(e.code==='KeyF'&&controls.isLocked&&matchActive&&playerAlive&&!buyMenuOpen&&inspectTimer<=0)inspectTimer=1.15;
+  
   if(e.code==='Digit1')setWeapon(1);
   if(e.code==='Digit2')setWeapon(2);if(e.code==='Digit3')setWeapon(3);
   if(e.code==='Digit4')setWeapon(4);if(e.code==='Digit5')setWeapon(5);
@@ -1720,44 +1715,13 @@ function animate(now){
     if(!playerAlive||(!forward&&!side))setLoop('footsteps',false);
     if(!aimLabActive)updateBots(dt,now);matchSeconds-=dt;
     if(matchSeconds<=0){if(aimLabActive){matchSeconds=3600;}else if(isOnlineMatch){if(window.fableOnlineIsHost&&!onlineTimeoutSent){onlineTimeoutSent=true;window.fableOnlineSend?.({type:'round_timeout'});}}else endRound(bots.filter(b=>b.alive&&b.team===playerTeam).length+(playerAlive?1:0)>bots.filter(b=>b.alive&&b.team===enemyTeam).length);}
-    // Weapon sway is cosmetic; the camera is never rotated by the firing animation.
-    recoilKick=Math.max(0,recoilKick-dt*(weapon===1?1.15:1.7));
-    recoilSide*=Math.max(0,1-dt*9);recoilRoll*=Math.max(0,1-dt*10);
-    cameraRecoil=Math.max(0,cameraRecoil-dt*.055);shotBloom=Math.max(0,shotBloom-dt*.012);
-    const recoilDelta=cameraRecoil-appliedCameraRecoil;
-    camera.rotation.x=clamp(camera.rotation.x+recoilDelta,-1.35,1.35);appliedCameraRecoil=cameraRecoil;
-    const walkWave=Math.sin(playerWalkPhase),walkDouble=Math.sin(playerWalkPhase*2);
-    const moveBob=playerMoveBlend*(move.crouch ? .012 : .026);
-    const jumpOffset=grounded?0:clamp((camera.position.y-(move.crouch?1.12:1.7))*.035,-.035,.045);
-    gun.position.y=-.12+walkDouble*moveBob*.55+Math.sin(now*.004)*.002-recoilKick*.62-jumpOffset;
-    gun.position.z=recoilKick*.9+Math.abs(walkWave)*playerMoveBlend*.025;
-    gun.position.x=.1+walkWave*moveBob*.45+recoilSide;
-    gun.rotation.x=-recoilKick*1.35+walkDouble*playerMoveBlend*.018;
-    gun.rotation.y=walkWave*playerMoveBlend*.018;
-    gun.rotation.z=recoilRoll-playerStrafeLean*.42+walkWave*playerMoveBlend*.012;
-    arms.position.set(playerStrafeLean*.18,move.crouch?-.10:0,Math.abs(walkWave)*playerMoveBlend*.018);
-    arms.rotation.set(walkDouble*playerMoveBlend*.012,-playerStrafeLean*.18,playerStrafeLean*.65+walkWave*playerMoveBlend*.012);
-    if(inspectTimer>0){
-      inspectTimer=Math.max(0,inspectTimer-dt);
-      const p=1-inspectTimer/1.15;
-      const wave=Math.sin(Math.PI*p);
-      if(weapon===3){
-        knife.rotation.y=wave*.72;
-        knife.rotation.x=-wave*.38;
-        knife.position.y=wave*.12;
-      }else{
-        gun.rotation.y=wave*.62;
-        gun.rotation.x+=wave*.18;
-        gun.rotation.z+=wave*.12;
-        gun.position.x+=wave*.22;
-        gun.position.y+=wave*.10;
-        gun.position.z-=wave*.18;
-      }
-    }else{
-      knife.rotation.set(0,0,0);
-      knife.position.y=0;
-      gun.rotation.y=0;
-    }
+    // Анимации оружия временно отключены; модели остаются в фиксированном положении.
+    gun.position.set(.1,-.12,0);
+    gun.rotation.set(0,0,0);
+    arms.position.set(0,0,0);
+    arms.rotation.set(0,0,0);
+    knife.position.set(0,0,0);
+    knife.rotation.set(0,0,0);
     hudClock+=dt;if(hudClock>.25){hudClock=0;$('#timer').textContent=formatTime(matchSeconds);}
   }
   renderer.render(scene,camera);
