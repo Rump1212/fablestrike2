@@ -1461,7 +1461,7 @@ controls.addEventListener('unlock',()=>{setLoop('footsteps',false);if(buyMenuOpe
 addEventListener('keydown',e=>{
   if(e.code==='F6'){if(!e.repeat)toggleSpawnEditor();return;}
   if(spawnEditorActive)return;
-  if(e.code==='KeyN'&&!e.repeat&&matchActive&&!matchEnded&&playerAlive){noclipEnabled=!noclipEnabled;velocityY=0;grounded=!noclipEnabled;notify(noclipEnabled?'NOCLIP ВКЛЮЧЁН · N — ВЫКЛЮЧИТЬ':'NOCLIP ВЫКЛЮЧЕН');return;}
+  if(e.code==='KeyN'&&!e.repeat&&matchActive&&!matchEnded){noclipEnabled=!noclipEnabled;velocityY=0;grounded=!noclipEnabled;move.up=false;move.down=false;notify(noclipEnabled?'NOCLIP ВКЛЮЧЁН · WASD / SPACE / CTRL':'NOCLIP ВЫКЛЮЧЕН');return;}
   if(e.code==='KeyW')move.forward=true;if(e.code==='KeyS')move.back=true;
   if(e.code==='KeyA')move.left=true;if(e.code==='KeyD')move.right=true;
   if(e.code==='ShiftLeft'||e.code==='ShiftRight')move.shift=true;
@@ -1667,20 +1667,20 @@ function animate(now){
   }else if(matchActive&&buySeconds>0){buySeconds=Math.max(0,buySeconds-dt);if(buyMenuOpen)$('#buyTimer').textContent=formatTime(buySeconds);}
   if(matchActive&&buySeconds<=0&&buyMenuOpen){closeBuyMenu();notify('ВРЕМЯ ПОКУПКИ ЗАКОНЧИЛОСЬ');}
   if(aimLabActive&&matchActive&&!matchEnded)updateAimLabTargets(now);
-  if(!spawnEditorActive&&(controls.isLocked||touchControlsActive)&&matchActive&&!matchEnded&&(roundFreezeSeconds<=0||noclipEnabled)){
+  if(!spawnEditorActive&&(controls.isLocked||touchControlsActive||noclipEnabled)&&matchActive&&!matchEnded&&(roundFreezeSeconds<=0||noclipEnabled)){
     const forward=Number(move.forward)-Number(move.back),side=Number(move.right)-Number(move.left);
     const movingInput=forward!==0||side!==0||(noclipEnabled&&(move.up||move.down));
     const targetMoveBlend=playerAlive&&movingInput?1:0;
     playerMoveBlend+=(targetMoveBlend-playerMoveBlend)*Math.min(1,dt*(targetMoveBlend?10:7));
     const speed=(move.crouch?3.1:(move.shift?7.8:5.2))*dt;
     const len=Math.hypot(forward,side)||1;
-    if(playerAlive){
+    if(playerAlive||noclipEnabled){
       const oldX=camera.position.x,oldZ=camera.position.z;
       const moving=movingInput;
       setLoop('footsteps',moving&&!noclipEnabled,.32);
       if(noclipEnabled){
-        const direction=new THREE.Vector3();camera.getWorldDirection(direction);
-        const right=new THREE.Vector3().crossVectors(direction,new THREE.Vector3(0,1,0)).normalize();
+        const direction=new THREE.Vector3(-Math.sin(camera.rotation.y),0,-Math.cos(camera.rotation.y));
+        const right=new THREE.Vector3(Math.cos(camera.rotation.y),0,-Math.sin(camera.rotation.y));
         const flySpeed=(move.shift?18:9)*dt;
         if(forward)camera.position.addScaledVector(direction,forward/len*flySpeed);
         if(side)camera.position.addScaledVector(right,side/len*flySpeed);
