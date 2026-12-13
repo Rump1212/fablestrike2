@@ -848,6 +848,8 @@ const importedWeaponFiles={
   9:'mp7_Ruka.glb',
   10:'p90_Ruka.glb'
 };
+// Отдельные загрузчики моделей персонажей CT и T.
+const teamModelLoaders={blue:new GLTFLoader(),red:new GLTFLoader()};
 // На планшетах используем встроенных облегчённых персонажей: большие GLB-модели
 // могут не отрисоваться или исчерпать память мобильного GPU.
 const teamModelPromises=lowGraphicsMode?{
