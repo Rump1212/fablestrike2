@@ -1705,7 +1705,7 @@ function onlineApplyRoundEnd(data){
 function onlineApplyRoundStart(data){
   if(!isOnlineMatch)return;
   roundNumber=Number(data.round)||roundNumber+1;roundsBlue=Number(data.score?.CT)||0;roundsRed=Number(data.score?.T)||0;
-  health=100;armor=0;buySeconds=15;roundFreezeSeconds=6;matchSeconds=100;playerAlive=true;spectatorMode=false;spectatorBot=null;onlineTimeoutSent=false;
+  health=100;buySeconds=15;roundFreezeSeconds=6;matchSeconds=100;playerAlive=true;spectatorMode=false;spectatorBot=null;onlineTimeoutSent=false;
   resetRoundAmmo();setWeapon(weapon);gun.visible=weapon!==3;arms.visible=true;knife.visible=weapon===3;
   const p=assignRoundSpawns();camera.position.set(p[0],1.7,p[1]);camera.rotation.y=Number(p[2])||0;playerInvulnerableUntil=performance.now()+1800;matchActive=true;matchEnded=false;hudUpdate();enterGameplay();notify('РАУНД '+roundNumber+' · ЗАКУПКА');
 }
@@ -1717,7 +1717,7 @@ function endRound(won){
   const roundReward=won?2300:[1400,1900,2400,2900,3400][lossStreak-1];addMoney(roundReward);
   hudUpdate();playSound(won?'round_win':'round_lose',.8);notify((won?'РАУНД ЗА ВАМИ':'РАУНД ЗА ПРОТИВНИКОМ')+' · +$'+roundReward);
   if(roundsBlue>=13||roundsRed>=13){endMatch(playerTeam==='blue'?roundsBlue>roundsRed:roundsRed>roundsBlue);return;}
-  roundNumber++;setTimeout(()=>{if(matchEnded)return;health=100;armor=0;buySeconds=15;roundFreezeSeconds=6;resetRoundAmmo();setWeapon(weapon);playerAlive=true;spectatorMode=false;spectatorBot=null;gun.visible=weapon!==3;arms.visible=true;knife.visible=weapon===3;kills=0;matchSeconds=100;const p=assignRoundSpawns();camera.position.set(p[0],1.7,p[1]);camera.rotation.y=Number(p[2])||0;playerInvulnerableUntil=performance.now()+1800;matchActive=true;hudUpdate();enterGameplay();notify('ЗАКУПКА · СТАРТ ЧЕРЕЗ 6 СЕКУНД');},2200);
+  roundNumber++;setTimeout(()=>{if(matchEnded)return;health=100;buySeconds=15;roundFreezeSeconds=6;resetRoundAmmo();setWeapon(weapon);playerAlive=true;spectatorMode=false;spectatorBot=null;gun.visible=weapon!==3;arms.visible=true;knife.visible=weapon===3;kills=0;matchSeconds=100;const p=assignRoundSpawns();camera.position.set(p[0],1.7,p[1]);camera.rotation.y=Number(p[2])||0;playerInvulnerableUntil=performance.now()+1800;matchActive=true;hudUpdate();enterGameplay();notify('ЗАКУПКА · СТАРТ ЧЕРЕЗ 6 СЕКУНД');},2200);
 }
 function endMatch(won){
   if(matchEnded)return;matchEnded=true;matchActive=false;clearAimLabPanel();playSound(won?'round_win':'round_lose',.9);notify(won?'ПОБЕДА В МАТЧЕ':'ПОРАЖЕНИЕ');
