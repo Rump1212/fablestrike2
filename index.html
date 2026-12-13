@@ -91,6 +91,7 @@
       <button class="map-tile selected" data-select-map="factory"><span class="map-tile-art art-factory"></span><span class="map-tile-name">IRONWORKS <i>NEW</i></span><small>ЗАВОД · INDUSTRIAL</small><em>ДОСТУПНА</em></button>
       <button class="map-tile" data-select-map="urban"><span class="map-tile-art art-urban"></span><span class="map-tile-name">URBAN MAZE</span><small>ГОРОД · CLOSE QUARTERS</small><em>ДОСТУПНА</em></button>
       <button class="map-tile" data-select-map="sandstone"><span class="map-tile-art art-sand"></span><span class="map-tile-name">SANDSTONE YARD</span><small>ПУСТЫНЯ · CLASSIC</small><em>ДОСТУПНА</em></button>
+      <button class="map-tile" data-select-map="dust2"><span class="map-tile-art art-sand"></span><span class="map-tile-name">DE_DUSR2 <i>NEW</i></span><small>ПОЛЬЗОВАТЕЛЬСКАЯ КАРТА · GLB</small><em>ДОСТУПНА</em></button>
       <button class="map-tile" data-select-map="custom"><span class="map-tile-art art-factory"></span><span class="map-tile-name">МОЯ КАРТА <i>NEW</i></span><small>GITHUB RELEASE · GLB</small><em>ЗАГРУЖАЕТСЯ ИЗ RELEASE</em></button>
        <button class="map-tile" data-select-map="aimlab"><span class="map-tile-art art-urban"></span><span class="map-tile-name">AIM LAB <i>NEW</i></span><small>ТРЕНИРОВКА · TARGET RANGE</small><em>АРКАДНЫЕ МИШЕНИ</em></button>
     </main>
@@ -279,8 +280,8 @@ function renderMode(){const one=selectedMode==='1v1';modeButtons.one.classList.t
 function chooseMode(mode){if(window.rebornGameLoaded)return;if(mode!=='1v1'&&mode!=='4v4')return;selectedMode=mode;localStorage.setItem('rebornMode',mode);renderMode();}
 modeButtons.one.addEventListener('click',()=>chooseMode('1v1'));
 modeButtons.four.addEventListener('click',()=>chooseMode('4v4'));
-let selectedMap=['urban','factory','custom','aimlab'].includes(localStorage.getItem('rebornMap'))?localStorage.getItem('rebornMap'):'sandstone';
-function chooseMap(map){if(window.rebornGameLoaded)return;if(!['sandstone','urban','factory','custom','aimlab'].includes(map))return;selectedMap=map;localStorage.setItem('rebornMap',selectedMap);renderMapTiles();}
+let selectedMap=['urban','factory','custom','dust2','aimlab'].includes(localStorage.getItem('rebornMap'))?localStorage.getItem('rebornMap'):'sandstone';
+function chooseMap(map){if(window.rebornGameLoaded)return;if(!['sandstone','urban','factory','custom','dust2','aimlab'].includes(map))return;selectedMap=map;localStorage.setItem('rebornMap',selectedMap);renderMapTiles();}
 renderTeam();
 renderMode();
 const play=document.querySelector('#start');
@@ -301,7 +302,7 @@ function closeMapSelection(){mapSelection.classList.remove('visible');mapSelecti
 const mapSelection=document.querySelector('#mapSelectionScreen');
 function renderMapTiles(){
   document.querySelectorAll('[data-select-map]').forEach(tile=>tile.classList.toggle('selected',tile.dataset.selectMap===selectedMap));
-  document.querySelector('#mapSelectChosen').textContent='ВЫБРАНО: '+({factory:'IRONWORKS',urban:'URBAN MAZE',sandstone:'SANDSTONE YARD',custom:'МОЯ КАРТА',aimlab:'AIM LAB · БЕЗ РЕЙТИНГА'}[selectedMap]);const aim=selectedMap==='aimlab';document.querySelector('.map-select-sidebar-bottom').classList.toggle('aimlab-mode',aim);document.querySelector('.map-select-kind').innerHTML=aim?'AIM LAB':'ВЫБОР РЕЖИМА';document.querySelector('.map-select-toolbar>div>span').textContent=aim?'Стрельба по движущимся мишеням':'Выбери арену';
+  document.querySelector('#mapSelectChosen').textContent='ВЫБРАНО: '+({factory:'IRONWORKS',urban:'URBAN MAZE',sandstone:'SANDSTONE YARD',custom:'МОЯ КАРТА',dust2:'DE_DUSR2',aimlab:'AIM LAB · БЕЗ РЕЙТИНГА'}[selectedMap]);const aim=selectedMap==='aimlab';document.querySelector('.map-select-sidebar-bottom').classList.toggle('aimlab-mode',aim);document.querySelector('.map-select-kind').innerHTML=aim?'AIM LAB':'ВЫБОР РЕЖИМА';document.querySelector('.map-select-toolbar>div>span').textContent=aim?'Стрельба по движущимся мишеням':'Выбери арену';
 }
 document.querySelectorAll('[data-select-map]').forEach(tile=>tile.addEventListener('click',()=>{chooseMap(tile.dataset.selectMap);renderMapTiles();}));
 document.querySelector('#mapSelectBack').addEventListener('click',closeMapSelection);
@@ -316,6 +317,7 @@ async function beginMapLoading(){
     factory:{name:'IRONWORKS',type:'INDUSTRIAL',scenario:'ТАКТИЧЕСКИЙ БОЙ',title:'ПРОМЫШЛЕННЫЙ КОМПЛЕКС',description:'Бои среди цехов, контейнеров и узких проходов. Контролируй центральную зону и следи за флангами.',tip:'ⓘ Используй укрытия оборудования и проверяй длинные коридоры перед выходом.',overview:'INDUSTRIAL SITE'},
     urban:{name:'URBAN MAZE',type:'URBAN COMBAT',scenario:'ГОРОДСКАЯ ОПЕРАЦИЯ',title:'УЛИЦЫ И ПЕРЕУЛКИ',description:'Плотная городская застройка с короткими линиями обзора. Проверяй углы и не оставляй открытыми боковые проходы.',tip:'ⓘ В узких переулках важны командная поддержка и контроль углов.',overview:'URBAN TACTICAL MAP'},
     sandstone:{name:'SANDSTONE YARD',type:'DESERT',scenario:'ПУСТЫННАЯ АРЕНА',title:'КАМЕННЫЕ ДВОРЫ',description:'Открытые пространства чередуются с каменными укрытиями. Выбирай безопасный маршрут и не задерживайся на открытых участках.',tip:'ⓘ Каменные укрытия помогают пересекать открытые зоны.',overview:'DESERT OUTPOST'},
+    dust2:{name:'DE_DUSR2',type:'CUSTOM GLB',scenario:'ТАКТИЧЕСКИЙ БОЙ',title:'ПОЛЬЗОВАТЕЛЬСКАЯ АРЕНА',description:'Отдельная карта DE_DUSR2 загружается напрямую из папки assets/maps репозитория.',tip:'ⓘ Расставь CT и T через редактор спавнов клавишей F6.',overview:'CUSTOM MAP'},
     custom:{name:'МОЯ КАРТА',type:'CUSTOM GLB',scenario:'ПОЛЬЗОВАТЕЛЬСКАЯ АРЕНА',title:'ЗАГРУЗКА ТВОЕЙ КАРТЫ',description:'Подготавливаем пользовательскую 3D-карту и связанные текстуры. Время загрузки зависит от размера GLB-файла.',tip:'ⓘ Если карта не загрузится, проверь доступность файла и его текстур.',overview:'CUSTOM MAP DATA'},
     aimlab:{name:'AIM LAB',type:'TARGET RANGE',scenario:'ТРЕНИРОВОЧНАЯ СЕССИЯ',title:'ПОЛИГОН ДЛЯ МЕТКОСТИ',description:'Отдельная тренировочная арена с движущимися светящимися мишенями. Выбирай модуль и проверяй точность попаданий.',tip:'ⓘ Тренировка не влияет на соревновательный рейтинг и статистику матчей.',overview:'AIM TRAINING RANGE'}
   };
