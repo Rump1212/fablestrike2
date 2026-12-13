@@ -923,11 +923,7 @@ for(const [idText,file] of Object.entries(importedWeaponFiles)){
         geometryRoot.position.sub(geometryCenter);
       }
       geometryRoot.traverse(part=>{
-        // Deagle_Ruka.glb contains two unwanted block-shaped hand meshes
-        // (Object_2 and Object_3). Hide only those meshes; keep the Deagle mesh.
-        if(id===5&&(part.name==='Object_2'||part.name==='Object_3')){
-          part.visible=false;
-        }
+        // Keep all Deagle_Ruka.glb meshes, including its hands.
         if(part.isMesh){
           part.frustumCulled=false;
           part.castShadow=false;
