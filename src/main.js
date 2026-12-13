@@ -438,6 +438,7 @@ let customMapPromise=null;
 let customMapFloorMeshes=[];
 let customMapMainFloor=null;
 let customMapWorldBounds=null;
+const raycaster=new THREE.Raycaster();
 const customMapGroundRay=new THREE.Raycaster();
 function customMapGroundY(x,z,referenceY=Infinity){
   if((selectedMap!=='custom'&&selectedMap!=='dust2')||!customMapFloorMeshes.length)return 0;
@@ -1550,6 +1551,20 @@ function killBot(bot){
   addKillFeed('ВЫ',weaponDefs[weapon]?.name||'AK-47');
   notify('ПРОТИВНИК УСТРАНЁН');
   bot.nextRespawn=Infinity;
+}
+function spawnTracer(from,to,color=0xffd36a){
+  if(!from||!to||!from.isVector3||!to.isVector3)return;
+  const geometry=new THREE.BufferGeometry().setFromPoints([from,to]);
+  const material=new THREE.LineBasicMaterial({color,transparent:true,opacity:.9,depthTest:false});
+  const tracer=new THREE.Line(geometry,material);
+  tracer.frustumCulled=false;
+  tracer.renderOrder=999;
+  scene.add(tracer);
+  setTimeout(()=>{
+    scene.remove(tracer);
+    geometry.dispose();
+    material.dispose();
+  },85);
 }
 function clearShot(from,to){
   // Проверяем отрезок выстрела по реальным мировым границам всех твёрдых
