@@ -535,6 +535,14 @@ refreshSpawnEditorMarkers();}
 renderer.domElement.addEventListener('pointerdown',e=>{if(!spawnEditorActive||e.button!==0)return;const r=renderer.domElement.getBoundingClientRect();spawnEditorPointer.set(((e.clientX-r.left)/r.width)*2-1,-((e.clientY-r.top)/r.height)*2+1);spawnEditorRay.setFromCamera(spawnEditorPointer,camera);const hit=spawnEditorRay.intersectObjects(spawnEditorMarkers,true)[0];if(hit){let g=hit.object;while(g.parent&&!g.userData.team)g=g.parent;spawnEditorSnapshot();spawnEditorSelected={team:g.userData.team,index:g.userData.index};spawnEditorDragging=g;spawnEditorUpdateInfo();e.preventDefault();return;}if(spawnEditorAddMode){const p=spawnEditorGroundPoint(e);if(p)spawnEditorAddPoint(p);e.preventDefault();}});
 renderer.domElement.addEventListener('pointermove',e=>{if(!spawnEditorActive||!spawnEditorDragging)return;const p=spawnEditorGroundPoint(e);if(!p)return;const {team,index}=spawnEditorDragging.userData,list=team==='CT'?ctSpawnPoints:tSpawnPoints;list[index]=[Number(p.x.toFixed(2)),Number(p.z.toFixed(2)),Number(list[index][2])||0];spawnEditorDragging.position.set(p.x,customMapGroundY(p.x,p.z),p.z);spawnEditorUpdateInfo();});
 addEventListener('pointerup',()=>{spawnEditorDragging=null;});
+let spawnEditorRightLook=null;
+renderer.domElement.addEventListener('contextmenu',e=>{if(spawnEditorActive)e.preventDefault();});
+renderer.domElement.addEventListener('pointerdown',e=>{if(spawnEditorActive&&e.button===2){spawnEditorRightLook={x:e.clientX,y:e.clientY};renderer.domElement.setPointerCapture?.(e.pointerId);e.preventDefault();}});
+renderer.domElement.addEventListener('pointermove',e=>{if(!spawnEditorActive||!spawnEditorRightLook)return;const dx=e.clientX-spawnEditorRightLook.x,dy=e.clientY-spawnEditorRightLook.y;spawnEditorRightLook={x:e.clientX,y:e.clientY};camera.rotation.order='YXZ';camera.rotation.y-=dx*.004;camera.rotation.x=clamp(camera.rotation.x-dy*.004,-1.35,1.35);});
+addEventListener('pointerup',()=>{spawnEditorRightLook=null;});
+renderer.domElement.addEventListener('wheel',e=>{if(!spawnEditorActive)return;e.preventDefault();const dir=new THREE.Vector3();camera.getWorldDirection(dir);camera.position.addScaledVector(dir,e.deltaY>0?2.5:-2.5);},{passive:false});
+addEventListener('keydown',e=>{if(!spawnEditorActive)return;const step=e.shiftKey?2.2:1.0,forward=new THREE.Vector3(-Math.sin(camera.rotation.y),0,-Math.cos(camera.rotation.y)),right=new THREE.Vector3(Math.cos(camera.rotation.y),0,-Math.sin(camera.rotation.y));if(e.code==='KeyW')camera.position.addScaledVector(forward,step);else if(e.code==='KeyS')camera.position.addScaledVector(forward,-step);else if(e.code==='KeyA')camera.position.addScaledVector(right,-step);else if(e.code==='KeyD')camera.position.addScaledVector(right,step);else if(e.code==='KeyQ')camera.position.y+=step;else if(e.code==='KeyE')camera.position.y-=step;else return;e.preventDefault();});
+
 const GAME_DAMAGE = 20; // Единый базовый урон для всех игровых пушек и сторон.
 const weaponDefs = {
   1: { name:'AK-47', mag:30, reserve:90, delay:105, damage:GAME_DAMAGE, reload:1650, spread:.0035 },
@@ -1266,7 +1274,7 @@ function findBotPath(sx,sz,tx,tz){
 }
 function respawnPlayer(){
   const occupied=bots.filter(b=>b.alive&&b.team===playerTeam).map(b=>({x:b.root.position.x,z:b.root.position.z}));
-  const p=chooseSpawn(playerTeam,null,occupied);camera.position.set(p[0],playerSpawnY(p[0],p[1]),p[1]);velocityY=0;grounded=true;health=100;armor=0;
+  const p=chooseSpawn(playerTeam,null,occupied);camera.position.set(p[0],playerSpawnY(p[0],p[1]),p[1]);camera.rotation.y=Number(p[2])||0;velocityY=0;grounded=true;health=100;armor=0;
   playerInvulnerableUntil=performance.now()+2200;hudUpdate();notify('ВОЗРОЖДЕНИЕ');
 }
 function damagePlayer(amount,killerId=null){
@@ -1384,7 +1392,7 @@ async function startMatch(){
   aimLabActive=selectedMap==='aimlab';aimLabShots=0;aimLabHits=0;aimLabLastShot=0;aimLabWeaponIndex=0;
   kills=0;deaths=0;health=100;armor=0;money=START_MONEY;lossStreak=0;buySeconds=aimLabActive?0:15;roundFreezeSeconds=aimLabActive?0:6;hasHelmet=false;resetRoundAmmo(true);setWeapon(aimLabActive?1:2);playerAlive=true;spectatorMode=false;spectatorBot=null;gun.visible=!aimLabActive&&weapon!==3;arms.visible=!aimLabActive;knife.visible=!aimLabActive&&weapon===3;matchSeconds=aimLabActive?3600:100;matchEnded=false;matchActive=true;roundNumber=1;roundsBlue=0;roundsRed=0;
   camera.rotation.order='YXZ';camera.rotation.set(0,0,0,'YXZ');recoilKick=0;recoilSide=0;recoilRoll=0;cameraRecoil=0;appliedCameraRecoil=0;shotBloom=0;
-  const p=assignRoundSpawns();camera.position.set(p[0],1.7,p[1]);hudUpdate();playSound('round_start',.8);
+  const p=assignRoundSpawns();camera.position.set(p[0],1.7,p[1]);camera.rotation.y=Number(p[2])||0;hudUpdate();playSound('round_start',.8);
   if(aimLabActive){createAimLabPanel();for(const t of aimLabTargets)resetAimLabTarget(t);notify('AIM LAB · ПОПАДАЙ ПО СВЕТЯЩИМСЯ СФЕРАМ');}else{clearAimLabPanel();notify('ЗАКУПКА · СТАРТ ЧЕРЕЗ 6 СЕКУНД');}
   menu.style.display='none';hud.style.display='block';enterGameplay();
 }
@@ -1402,7 +1410,7 @@ function onlineApplyRoundStart(data){
   roundNumber=Number(data.round)||roundNumber+1;roundsBlue=Number(data.score?.CT)||0;roundsRed=Number(data.score?.T)||0;
   health=100;armor=0;buySeconds=15;roundFreezeSeconds=6;matchSeconds=100;playerAlive=true;spectatorMode=false;spectatorBot=null;onlineTimeoutSent=false;
   resetRoundAmmo();setWeapon(weapon);gun.visible=weapon!==3;arms.visible=true;knife.visible=weapon===3;
-  const p=assignRoundSpawns();camera.position.set(p[0],1.7,p[1]);playerInvulnerableUntil=performance.now()+1800;matchActive=true;matchEnded=false;hudUpdate();enterGameplay();notify('РАУНД '+roundNumber+' · ЗАКУПКА');
+  const p=assignRoundSpawns();camera.position.set(p[0],1.7,p[1]);camera.rotation.y=Number(p[2])||0;playerInvulnerableUntil=performance.now()+1800;matchActive=true;matchEnded=false;hudUpdate();enterGameplay();notify('РАУНД '+roundNumber+' · ЗАКУПКА');
 }
 window.rebornOnlineRoundEnd=onlineApplyRoundEnd;window.rebornOnlineRoundStart=onlineApplyRoundStart;
 function endRound(won){
@@ -1412,7 +1420,7 @@ function endRound(won){
   const roundReward=won?2300:[1400,1900,2400,2900,3400][lossStreak-1];addMoney(roundReward);
   hudUpdate();playSound(won?'round_win':'round_lose',.8);notify((won?'РАУНД ЗА ВАМИ':'РАУНД ЗА ПРОТИВНИКОМ')+' · +$'+roundReward);
   if(roundsBlue>=13||roundsRed>=13){endMatch(playerTeam==='blue'?roundsBlue>roundsRed:roundsRed>roundsBlue);return;}
-  roundNumber++;setTimeout(()=>{if(matchEnded)return;health=100;armor=0;buySeconds=15;roundFreezeSeconds=6;resetRoundAmmo();setWeapon(weapon);playerAlive=true;spectatorMode=false;spectatorBot=null;gun.visible=weapon!==3;arms.visible=true;knife.visible=weapon===3;kills=0;matchSeconds=100;const p=assignRoundSpawns();camera.position.set(p[0],1.7,p[1]);playerInvulnerableUntil=performance.now()+1800;matchActive=true;hudUpdate();enterGameplay();notify('ЗАКУПКА · СТАРТ ЧЕРЕЗ 6 СЕКУНД');},2200);
+  roundNumber++;setTimeout(()=>{if(matchEnded)return;health=100;armor=0;buySeconds=15;roundFreezeSeconds=6;resetRoundAmmo();setWeapon(weapon);playerAlive=true;spectatorMode=false;spectatorBot=null;gun.visible=weapon!==3;arms.visible=true;knife.visible=weapon===3;kills=0;matchSeconds=100;const p=assignRoundSpawns();camera.position.set(p[0],1.7,p[1]);camera.rotation.y=Number(p[2])||0;playerInvulnerableUntil=performance.now()+1800;matchActive=true;hudUpdate();enterGameplay();notify('ЗАКУПКА · СТАРТ ЧЕРЕЗ 6 СЕКУНД');},2200);
 }
 function endMatch(won){
   if(matchEnded)return;matchEnded=true;matchActive=false;clearAimLabPanel();playSound(won?'round_win':'round_lose',.9);notify(won?'ПОБЕДА В МАТЧЕ':'ПОРАЖЕНИЕ');
