@@ -151,7 +151,7 @@ window.addEventListener('fable-online-message',event=>{
     remote.yaw=Number(data.yaw)||0;remote.health=Number(data.health)||0;remote.armor=Number(data.armor)||0;setRemoteWeapon(remote,Number(data.weapon)||0);remote.ammo=Number(data.ammo)||0;remote.reserve=Number(data.reserve)||0;remote.alive=data.alive!==false;remote.root.visible=remote.alive;
     if(!remote.modelRequested){remote.modelRequested=true;attachRemoteTeamModel(remote,window.fableOnlineTeams?.[data.playerId]||"CT");}
   }else if(data.type==='action'&&data.action==='hit'&&data.targetId===window.fableOnlinePlayerId){
-    damagePlayer(Math.max(1,Math.min(100,Number(data.damage)||0)),data.playerId);notify('УРОН: '+Math.max(1,Math.min(100,Number(data.damage)||0)));
+    damagePlayer(Math.max(1,Math.min(500,Number(data.damage)||0)),data.playerId,Number(data.armorWear)||0);notify('УРОН: '+Math.max(1,Math.min(500,Number(data.damage)||0)));
   }else if(data.type==='action'&&data.playerId&&data.action==='weapon'){const remote=getRemotePlayer(data.playerId);setRemoteWeapon(remote,Number(data.weapon)||0);}else if(data.type==='action'&&data.playerId&&data.action==='reload'){const remote=getRemotePlayer(data.playerId);remote.reloading=true;}else if(data.type==='action'&&data.playerId&&data.action==='fire'){
     const remote=getRemotePlayer(data.playerId);remote.flashUntil=performance.now()+110;remote.flash.visible=true;
   }else if(data.type==='player_death'&&data.playerId){const remote=remotePlayers.get(data.playerId);if(remote){remote.alive=false;remote.root.visible=false;}if(data.killerId===window.fableOnlinePlayerId){kills++;const victimTeam=data.team==='T'||window.fableOnlineTeams?.[data.playerId]==='T'?'red':'blue';awardKillReward(victimTeam);}}else if(data.type==='round_end'){window.rebornOnlineRoundEnd?.(data);}else if(data.type==='round_start'){window.rebornOnlineRoundStart?.(data);}else if(data.type==='presence'&&data.online===false&&data.playerId){
@@ -570,6 +570,27 @@ const weaponDefs = {
   9: { name:'MP7', mag:30, reserve:120, delay:92, damage:31, reload:1450, spread:.004 },
   10:{ name:'P90', mag:50, reserve:100, delay:78, damage:26, reload:1750, spread:.0045 }
 };
+
+// CS:GO in-game damage values supplied for FABLE STRIKE 2.
+// Each zone stores [unarmored HP damage, armored HP damage].
+const csgoDamageTable={
+  1:{head:[143,111],body:[35,27],stomach:[44,34],legs:[26,26]}, // AK-47
+  2:{head:[140,70],body:[34,17],stomach:[43,22],legs:[26,26]}, // USP-S
+  4:{head:[111,52],body:[27,13],stomach:[34,16],legs:[21,21]}, // Glock-18
+  5:{head:[250,231],body:[62,58],stomach:[77,72],legs:[46,46]}, // Desert Eagle
+  6:{head:[140,90],body:[35,22],stomach:[43,28],legs:[25,25]}, // UMP-45
+  7:{head:[131,92],body:[32,23],stomach:[40,28],legs:[24,24]}, // M4A1-S
+  8:{head:[460,448],body:[115,112],stomach:[143,140],legs:[86,86]}, // AWP
+  9:{head:[110,71],body:[28,17],stomach:[35,22],legs:[21,21]}, // MP7
+  10:{head:[103,71],body:[25,17],stomach:[32,22],legs:[19,19]} // P90
+};
+function getWeaponHitDamage(weaponId,zone,hasArmor){
+  const weaponTable=csgoDamageTable[Number(weaponId)];
+  const values=weaponTable?.[zone]||weaponTable?.body;
+  if(!values)return {damage:weaponDefs[weaponId]?.damage||20,armorWear:0};
+  const damage=values[hasArmor?1:0];
+  return {damage,armorWear:Math.max(0,values[0]-values[1])};
+}
 let weapon = 2, ammo = 12, reserve = 36, reloading = false, reloadToken = 0;
 let mouseFireHeld=false;
 let awpScoped=false;
@@ -1337,13 +1358,19 @@ function respawnPlayer(){
   const p=chooseSpawn(playerTeam,null,occupied);camera.position.set(p[0],playerSpawnY(p[0],p[1]),p[1]);camera.rotation.y=Number(p[2])||0;velocityY=0;grounded=true;health=100;armor=0;
   playerInvulnerableUntil=performance.now()+2200;hudUpdate();notify('ВОЗРОЖДЕНИЕ');
 }
-function damagePlayer(amount,killerId=null){
+function damagePlayer(amount,killerId=null,exactArmorWear=null){
   if(!playerAlive||performance.now()<playerInvulnerableUntil||!matchActive)return;
   playSound('player_hit',.65);
-  const armorCost=Math.ceil(amount*.5);
-  const absorbed=armor>0?Math.min(armor,armorCost):0;
-  armor=Math.max(0,armor-absorbed);
-  health=Math.max(0,Math.round(health-(amount-absorbed)));hudUpdate();
+  if(exactArmorWear!==null){
+    armor=Math.max(0,armor-Math.max(0,exactArmorWear));
+    health=Math.max(0,Math.round(health-amount));
+  }else{
+    const armorCost=Math.ceil(amount*.5);
+    const absorbed=armor>0?Math.min(armor,armorCost):0;
+    armor=Math.max(0,armor-absorbed);
+    health=Math.max(0,Math.round(health-(amount-absorbed)));
+  }
+  hudUpdate();
   if(health===0){
     deaths++;playerAlive=false;spectatorMode=true;
     playSound('player_death',.55);
@@ -1421,8 +1448,10 @@ function shoot(){
     const remoteTarget=hit.object.userData.playerId;
     if(remoteTarget&&remoteTarget!==window.fableOnlinePlayerId){
       const zone=hit.object.userData.hitZone||'body';
-      const damage=Math.max(1,Math.round(weaponDefs[weapon].damage*({head:4,stomach:1.25,body:1,legs:.75}[zone]||1)));
-      window.fableOnlineSend?.({type:'action',action:'hit',targetId:remoteTarget,damage,weapon,zone});
+      const remote=remotePlayers.get(remoteTarget);
+      const hitDamage=getWeaponHitDamage(weapon,zone,Number(remote?.armor)>0);
+      const damage=hitDamage.damage;
+      window.fableOnlineSend?.({type:'action',action:'hit',targetId:remoteTarget,damage,armorWear:hitDamage.armorWear,weapon,zone});
       notify('ПОПАДАНИЕ ПО ИГРОКУ');
     }
     const bot=bots.find(b=>b.alive&&b.root.getObjectById(hit.object.id));
@@ -1431,13 +1460,9 @@ function shoot(){
       else {
         const zone=hit.object.userData.hitZone||'body';
         if(zone==='head')playSound('headshot',.32);
-        const zoneMultiplier=({head:4,stomach:1.25,body:1,legs:.75}[zone]||1);
-        // Множители попаданий по зонам по таблице CS:GO.
-        const rawDamage=Math.max(1,Math.round(weaponDefs[weapon].damage*zoneMultiplier));
-        const armorAbsorb=bot.armor>0?Math.min(bot.armor,Math.ceil(rawDamage*.5)):0;
-        bot.armor=Math.max(0,bot.armor-armorAbsorb);
-        const dealt=rawDamage-armorAbsorb;
-        bot.hp=Math.max(0,bot.hp-dealt);
+        const hitDamage=getWeaponHitDamage(weapon,zone,bot.armor>0);
+        bot.armor=Math.max(0,bot.armor-hitDamage.armorWear);
+        bot.hp=Math.max(0,bot.hp-hitDamage.damage);
         if(bot.hp<=0)killBot(bot);
       }
     }
