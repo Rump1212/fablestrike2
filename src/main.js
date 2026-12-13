@@ -1453,7 +1453,7 @@ function setWeapon(n){
   if(weapon!==n&&matchActive)playSound(n===2?'draw_usp':'weapon_switch',.45);
   saveActiveWeaponAmmo();
   // Clear only the previous gun's accumulated recoil when changing slots.
-  recoilPitch=0;recoilYaw=0;recoilVisualKick=0;shotsInBurst=0;
+  recoilPitch=0;recoilYaw=0;shotsInBurst=0;
   weapon=n;reloading=false;reloadToken++;if(n!==8)setAwpScope(false);
   if(n!==3){
     const def=weaponDefs[n];
