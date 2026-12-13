@@ -955,7 +955,7 @@ function applyHandsTransform(id){
 function saveHandsTransforms(){
   try{localStorage.setItem(HANDS_TRANSFORM_KEY,JSON.stringify(handsTransforms));}catch(error){console.warn('Не удалось сохранить настройки рук',error);}
 }
-let handsEditorPanel=null,handsEditorActive=false,handsEditorPreviousWeapon=null,handsEditorSelected=1;
+let handsEditorPanel=null,handsEditorActive=false,handsEditorPreviousWeapon=null,handsEditorSelected=weapon;
 function handsModelInfo(id){
   const model=importedWeaponModels.get(Number(id));
   if(!model)return 'Модель ещё загружается…';
@@ -996,7 +996,7 @@ function handsEditorClose(){
 }
 function toggleHandsEditor(){
   if(handsEditorActive){handsEditorClose();return;}
-  handsEditorActive=true;handsEditorPreviousWeapon=weapon;
+  handsEditorActive=true;handsEditorPreviousWeapon=weapon;handsEditorSelected=weapon;
   controls.unlock();
   handsEditorPanel=document.createElement('section');
   handsEditorPanel.id='handsEditorPanel';
