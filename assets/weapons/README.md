@@ -1,10 +1,13 @@
 # FABLE STRIKE 2 — Weapon models
 
-Place weapon model files here in `.glb` format.
+All models go directly into this one folder. Do not create subfolders.
 
-Expected paths:
-- `ak47/ak47.glb`
-- `usp/usp.glb`
-- `knife/knife.glb`
+Upload files with these names:
+- `ak47.glb` — AK-47
+- `usp.glb` — USP
+- `knife.glb` — knife
+- `hands.glb` — hands/arms (optional)
 
-Keep textures embedded in GLB where possible. These folders are asset storage only; models still need to be connected in the game code before they appear in-game.
+Recommended format: `.glb`, with textures embedded in the model where possible.
+
+These files are stored here only; they still need to be connected in the game code before appearing in-game.
