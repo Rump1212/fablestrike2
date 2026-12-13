@@ -366,7 +366,7 @@ async function beginMapLoading(){
   try{
     loadingText.textContent='Создаём карту и расставляем ботов…';
     loadedMap=selectedMap;
-    await import('./src/main.js?v=20261213233500');
+    await import('./src/main.js?v=20261213234200');
     if(typeof window.rebornStartMatch!=='function')throw new Error('Функция запуска матча не загрузилась');
     gameLoaded=true;window.rebornGameLoaded=true;
     loadingText.textContent=selectedMap==='custom'?'Загружаем GLB-карту и текстуры…':'Запускаем матч…';
