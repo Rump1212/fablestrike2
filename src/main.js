@@ -946,16 +946,25 @@ for(const [idText,file] of Object.entries(importedWeaponFiles)){
 // Per-weapon first-person transforms. Values are local to the camera.
 const HANDS_TRANSFORM_KEY='fableFirstPersonTransforms_v1';
 const handsTransforms=(()=>{
+  const akTransform={x:0.17,y:-0.29,z:-0.25,rx:0,ry:61,rz:0,scale:1};
   const defaults={};
-  for(const id of Object.keys(importedWeaponFiles))defaults[id]={x:0,y:0,z:0,rx:0,ry:0,rz:0,scale:1};
+  for(const id of Object.keys(importedWeaponFiles))defaults[id]={...akTransform};
+  // Individual camera-local transforms calibrated from the user's GLB exports.
+  const presets={
+    1:{x:0.17,y:-0.29,z:-0.25,rx:0,ry:61,rz:0,scale:1},
+    2:{x:0.23,y:-0.21,z:-0.45,rx:0,ry:64,rz:0,scale:1},
+    3:{x:0.05,y:-0.12,z:-0.25,rx:0,ry:77,rz:0,scale:1},
+    5:{x:0.24,y:-0.20,z:-0.38,rx:0,ry:70,rz:0,scale:1},
+    6:{x:0.12,y:-0.19,z:-0.15,rx:0,ry:63,rz:0,scale:1},
+    7:{x:0.24,y:-0.21,z:-0.29,rx:0,ry:60,rz:0,scale:1},
+    8:{x:0.16,y:-0.14,z:-0.30,rx:0,ry:61,rz:0,scale:1}
+  };
+  for(const [id,transform] of Object.entries(presets))defaults[id]={...transform};
+  // Keep the player's saved editor adjustments above the shipped presets.
   try{
     const saved=JSON.parse(localStorage.getItem(HANDS_TRANSFORM_KEY)||'{}');
     for(const id of Object.keys(defaults))if(saved[id]&&typeof saved[id]==='object')defaults[id]={...defaults[id],...saved[id]};
   }catch{}
-  // Apply the calibrated AK first-person transform to every imported weapon model.
-  for(const id of Object.keys(importedWeaponFiles)){
-    defaults[id]={x:0.17,y:-0.29,z:-0.25,rx:0,ry:61,rz:0,scale:1};
-  }
   return defaults;
 })();
 function applyHandsTransform(id){
