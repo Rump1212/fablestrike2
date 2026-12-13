@@ -837,107 +837,16 @@ for(const id of [4,5,6,7,8,9,10])createWeaponProp(id);
 const importedWeaponRoot=new THREE.Group();
 camera.add(importedWeaponRoot);
 const importedWeaponModels=new Map();
-const importedWeaponFiles={};
-const importedWeaponLoader=new GLTFLoader();
-function fitImportedWeapon(model,id){
-  model.updateMatrixWorld(true);
-  const bounds=new THREE.Box3().setFromObject(model);
-  if(bounds.isEmpty())throw new Error('Empty weapon model');
-  const size=bounds.getSize(new THREE.Vector3());
-  const axes=[size.x,size.y,size.z].sort((a,b)=>b-a);
-  const longest=Math.max(size.x,size.y,size.z);
-  // Keep the model's longest dimension along the barrel/view direction.
-  if(longest===size.x)model.rotation.y=Math.PI/2;
-  else if(longest===size.y)model.rotation.x=Math.PI/2;
-  model.updateMatrixWorld(true);
-  const rotatedBounds=new THREE.Box3().setFromObject(model);
-  const rotatedSize=rotatedBounds.getSize(new THREE.Vector3());
-  const targetLength=id===3?.78:([2,5].includes(id)?.72:(id===8?1.48:1.28));
-  const scale=targetLength/Math.max(rotatedSize.z,.001);
-  model.scale.setScalar(scale);
-  model.updateMatrixWorld(true);
-  const fitted=new THREE.Box3().setFromObject(model);
-  const center=fitted.getCenter(new THREE.Vector3());
-  model.position.x-=center.x;
-  model.position.y-=center.y;
-  model.position.z-=center.z;
-  model.position.add(new THREE.Vector3(.34,-.30,-.66));
-  // All imported models face the opposite direction in their source files: turn them 180 degrees.
-  model.rotation.y+=Math.PI;
-}
-for(const [idText,file] of Object.entries(importedWeaponFiles)){
-  const id=Number(idText);
-  importedWeaponLoader.load(new URL('../assets/weapons/'+file,import.meta.url).href,gltf=>{
-    const model=gltf.scene;
-    model.traverse(o=>{
-      if(o.isMesh){o.frustumCulled=false;o.castShadow=false;o.receiveShadow=false;}
-    });
-    try{fitImportedWeapon(model,id);}catch(error){console.warn('Could not fit weapon model:',file,error);return;}
-    model.visible=false;
-    importedWeaponRoot.add(model);
-    importedWeaponModels.set(id,model);
-    syncWeaponModels();
-  },undefined,error=>console.warn('Weapon GLB failed to load:',file,error));
-}
-
-// Blocky white Roblox-style arms, physically attached to the AK grip and handguard.
-const arms=new THREE.Group();
-const armWhite=material(0xf0f2f5,.98);
-const armShade=material(0xdce1e7,.98);
-function armBlock(x,y,z,w,h,d,mat,rz=0){
-  const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);
-  mesh.position.set(x,y,z);mesh.rotation.z=rz;arms.add(mesh);return mesh;
-}
-function armSegment(start,end,width,depth,mat){
-  const a=new THREE.Vector3(...start),b=new THREE.Vector3(...end);
-  const delta=b.clone().sub(a);
-  const mesh=new THREE.Mesh(new THREE.BoxGeometry(width,delta.length(),depth),mat);
-  mesh.position.copy(a.add(b).multiplyScalar(.5));
-  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),delta.normalize());
-  arms.add(mesh);return mesh;
-}
-// Left support arm reaches diagonally from the lower-left edge to the AK handguard.
-armSegment([-.62,-1.48,-.10],[.29,-.62,-.78],.38,.40,armWhite);
-armBlock(.30,-.53,-.88,.34,.30,.34,armShade,-.12);
-// Right arm reaches from the lower-right edge to the pistol grip.
-armSegment([1.02,-1.42,-.04],[.52,-.57,-.34],.39,.40,armWhite);
-armBlock(.49,-.54,-.40,.32,.30,.34,armShade,.08);
-camera.add(arms);
-
-camera.add(gun); gun.position.set(.1,-.12,0);
-let recoilKick=0,recoilSide=0,recoilRoll=0;
-let inspectTimer=0;
-let cameraRecoil=0,appliedCameraRecoil=0,shotBloom=0;
-const knife = new THREE.Group();
-const knifeSteel=material(0x9ca7ad,.28),knifeEdge=material(0xd7dfe2,.2),knifeDark=material(0x171d22,.72),knifeRubber=material(0x303a40,.9);
-// Fictional tactical-style game knife: tapered, beveled blade and textured ergonomic handle.
-const bladeShape=new THREE.Shape();
-bladeShape.moveTo(-.055,0);bladeShape.lineTo(.055,0);bladeShape.lineTo(.052,.40);
-bladeShape.lineTo(.018,.64);bladeShape.lineTo(0,.76);bladeShape.lineTo(-.045,.58);bladeShape.lineTo(-.055,.18);bladeShape.closePath();
-const bladeGeo=new THREE.ExtrudeGeometry(bladeShape,{depth:.035,bevelEnabled:true,bevelSegments:2,steps:1,bevelSize:.012,bevelThickness:.012,curveSegments:2});
-const bladeMesh=new THREE.Mesh(bladeGeo,knifeSteel);bladeMesh.rotation.x=-Math.PI/2;bladeMesh.position.set(.32,-.285,-.82);knife.add(bladeMesh);
-const edgeLine=new THREE.Mesh(new THREE.BoxGeometry(.012,.012,.53),knifeEdge);edgeLine.position.set(.275,-.264,-1.12);knife.add(edgeLine);
-const spineLine=new THREE.Mesh(new THREE.BoxGeometry(.012,.01,.46),knifeDark);spineLine.position.set(.365,-.245,-1.06);knife.add(spineLine);
-// Guard and layered grip.
-const guard=new THREE.Mesh(new THREE.BoxGeometry(.22,.045,.075),knifeDark);guard.position.set(.32,-.30,-.79);knife.add(guard);
-const handleCore=new THREE.Mesh(new THREE.CylinderGeometry(.055,.067,.40,8),knifeDark);handleCore.rotation.x=Math.PI/2;handleCore.position.set(.32,-.32,-.57);knife.add(handleCore);
-const gripSleeve=new THREE.Mesh(new THREE.CylinderGeometry(.059,.071,.30,8),knifeRubber);gripSleeve.rotation.x=Math.PI/2;gripSleeve.position.set(.32,-.32,-.57);knife.add(gripSleeve);
-for(let i=0;i<6;i++){const rib=new THREE.Mesh(new THREE.TorusGeometry(.058,.006,5,10),knifeDark);rib.rotation.x=Math.PI/2;rib.position.set(.32,-.32,-.69+i*.047);knife.add(rib);}
-const pommel=new THREE.Mesh(new THREE.CylinderGeometry(.073,.073,.055,8),knifeSteel);pommel.rotation.x=Math.PI/2;pommel.position.set(.32,-.32,-.35);knife.add(pommel);
-camera.add(knife); knife.visible = false;
-
-const raycaster = new THREE.Raycaster();
-function spawnTracer(start,end,color=0xffd36a){
-  const geometry=new THREE.BufferGeometry().setFromPoints([start.clone(),end.clone()]);
-  const line=new THREE.Line(geometry,new THREE.LineBasicMaterial({color,transparent:true,opacity:.95,depthTest:false}));
-  line.renderOrder=20;scene.add(line);
-  setTimeout(()=>{scene.remove(line);geometry.dispose();line.material.dispose();},95);
-}
-const bots = [];
-const botColors = [0x47616a,0x596c51,0x6a5142,0x45536f,0x75634a,0x4c6660];
-const teamModelLoaders={
-  blue:new GLTFLoader(),
-  red:new GLTFLoader()
+const importedWeaponFiles={
+  1:'AK_Ruka.glb',
+  2:'Usp_Ruka.glb',
+  3:'M9_Ruka.glb',
+  5:'Deagle_Ruka.glb',
+  6:'Ump_Ruka.glb',
+  7:'m4a1s_RUka.glb',
+  8:'AWP_Ruka.glb',
+  9:'mp7_Ruka.glb',
+  10:'p90_Ruka.glb'
 };
 // На планшетах используем встроенных облегчённых персонажей: большие GLB-модели
 // могут не отрисоваться или исчерпать память мобильного GPU.
@@ -1266,7 +1175,7 @@ function syncWeaponModels(){
   for(const [id,model] of importedWeaponModels)model.visible=playerAlive&&weapon===id;
   importedWeaponRoot.visible=playerAlive&&hasImported;
   gun.visible=playerAlive&&weapon!==3&&!hasImported;
-  arms.visible=playerAlive;
+  arms.visible=playerAlive&&!hasImported;
   knife.visible=playerAlive&&weapon===3&&!hasImported;
 }
 function setWeapon(n){
