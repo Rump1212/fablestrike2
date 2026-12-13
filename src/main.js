@@ -1680,7 +1680,7 @@ function animate(now){
       setLoop('footsteps',moving&&!noclipEnabled,.32);
       if(noclipEnabled){
         const direction=new THREE.Vector3();camera.getWorldDirection(direction);
-        const right=new THREE.Vector3().crossVectors(direction,new THREE.Vector3(0,1,0)).normalize().negate();
+        const right=new THREE.Vector3().crossVectors(direction,new THREE.Vector3(0,1,0)).normalize();
         const flySpeed=(move.shift?18:9)*dt;
         if(forward)camera.position.addScaledVector(direction,forward/len*flySpeed);
         if(side)camera.position.addScaledVector(right,side/len*flySpeed);
