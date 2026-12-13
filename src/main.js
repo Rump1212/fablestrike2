@@ -1321,7 +1321,9 @@ function clearShot(from,to){
   const box=new THREE.Box3();
   const hitPoint=new THREE.Vector3();
   for(const solid of solids){
-    const mesh=solid.mesh;
+    const mesh=solid?.mesh;
+    // Ignore stale or malformed collision entries left by map transitions.
+    if(!mesh||!mesh.isObject3D||typeof mesh.updateWorldMatrix!=='function')continue;
     mesh.updateWorldMatrix(true,false);
     box.setFromObject(mesh);
     if(!box.isEmpty()&&ray.intersectBox(box,hitPoint)){
