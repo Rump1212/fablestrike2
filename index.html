@@ -252,11 +252,6 @@ document.addEventListener('click',event=>{
   if(playButton){
     event.preventDefault();
     event.stopImmediatePropagation();
-    if(window.rebornGameLoaded){
-      if(typeof window.rebornStartMatch==='function')window.rebornStartMatch();
-      else {playButton.disabled=false;playButton.textContent='ОШИБКА ЗАПУСКА';}
-      return;
-    }
     const menu=document.getElementById('menu');
     const picker=document.getElementById('mapSelectionScreen');
     if(menu&&picker){
@@ -320,13 +315,9 @@ const menu=document.querySelector('#menu');
 const loading=document.querySelector('#loadingScreen');
 const loadingTitle=document.querySelector('#loadingTitle');
 const loadingText=document.querySelector('#loadingText');
-let loadingGame=false,gameLoaded=false;
+let loadingGame=false,gameLoaded=false,loadedMap=null;
 function openMapSelection(){
   if(loadingGame)return;
-  if(gameLoaded){
-    if(typeof window.rebornStartMatch==='function')window.rebornStartMatch();
-    return;
-  }
   menu.style.display='none';mapSelection.classList.add('visible');mapSelection.setAttribute('aria-hidden','false');renderMapTiles();
 }
 function closeMapSelection(){mapSelection.classList.remove('visible');mapSelection.setAttribute('aria-hidden','true');menu.style.display='grid';}
@@ -340,7 +331,17 @@ document.querySelector('#mapSelectBack').addEventListener('click',closeMapSelect
 
 
 async function beginMapLoading(){
-  if(loadingGame||gameLoaded)return;
+  if(loadingGame)return;
+  if(gameLoaded){
+    if(selectedMap!==loadedMap){location.reload();return;}
+    try{
+      await window.rebornStartMatch();
+    }catch(error){
+      console.error('Match restart failed:',error);
+      menu.style.display='grid';
+    }
+    return;
+  }
   loadingGame=true;play.disabled=true;play.innerHTML='<span class="play-icon">…</span> ЗАГРУЗКА…';
   menu.style.display='none';loading.classList.add('visible');loading.setAttribute('aria-hidden','false');
   loadingTitle.textContent='ПОДГОТОВКА МАТЧА';
@@ -366,6 +367,7 @@ async function beginMapLoading(){
   await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
   try{
     loadingText.textContent='Создаём карту и расставляем ботов…';
+    loadedMap=selectedMap;
     await import('./src/main.js?v=20261213233500');
     if(typeof window.rebornStartMatch!=='function')throw new Error('Функция запуска матча не загрузилась');
     gameLoaded=true;window.rebornGameLoaded=true;
