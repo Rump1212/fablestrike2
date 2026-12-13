@@ -1328,3 +1328,181 @@ html,body{
 #spawnEditorPanel .spawn-editor-map-hint{position:absolute;top:18px;left:330px;background:#101923d9;border:1px solid #506575;border-radius:4px;padding:10px 14px;font-weight:900;letter-spacing:1px}
 #spawnEditorPanel .ct-text{color:#58baff}#spawnEditorPanel .t-text{color:#ff776c}
 @media(max-width:600px){#spawnEditorPanel .spawn-editor-side{width:260px;padding:14px 12px}#spawnEditorPanel .spawn-editor-map-hint{left:270px;top:8px}}
+
+
+/* FABLE STRIKE 2 — CS2-style buy menu visual pass */
+#buyMenu.cs2-buy{
+  background:radial-gradient(ellipse at 58% 38%,#27323b 0%,#171e25 48%,#0b1015 100%);
+  color:#e7edf2;
+}
+#buyMenu .cs2-buy-panel{font-family:Arial,Helvetica,sans-serif}
+#buyMenu .cs2-buy-top{
+  background:linear-gradient(180deg,#171f27,#11181f);
+  border-bottom:1px solid #46515b;
+  box-shadow:0 3px 18px #0007;
+}
+#buyMenu .buy-brand{font-size:17px;letter-spacing:1.6px;color:#f0f3f5}
+#buyMenu .buy-brand b{font-weight:900}
+#buyMenu .buy-brand span{color:#8e9ba5;border-color:#53606b}
+#buyMenu .buy-wallet small,#buyMenu .buy-round-info small{color:#8796a2}
+#buyMenu .buy-wallet strong{color:#d8e0a4;text-shadow:0 0 16px #c7d99430}
+#buyMenu .buy-round-info b{color:#dce4eb}
+#buyMenu .buy-round-info b span{color:#e5c77d}
+#buyMenu .cs2-buy-top>button{background:#222d37;border-color:#53616d;color:#e5edf2}
+#buyMenu .cs2-buy-layout{
+  grid-template-columns:176px minmax(0,1fr) minmax(310px,32%);
+  background:#141c23;
+}
+#buyMenu .cs2-buy-tabs{
+  background:linear-gradient(180deg,#151e26,#10171e);
+  border-right:1px solid #3c4852;
+  padding:22px 10px;
+}
+#buyMenu .cs2-buy-tabs button{
+  height:58px;
+  border-left:3px solid transparent;
+  background:transparent;
+  color:#aab5bf;
+  letter-spacing:.8px;
+  transition:background .15s,border-color .15s,color .15s;
+}
+#buyMenu .cs2-buy-tabs button i{color:#71808d}
+#buyMenu .cs2-buy-tabs button:hover{background:#28343e;color:#fff}
+#buyMenu .cs2-buy-tabs button.active{
+  background:linear-gradient(90deg,#35434d,#26323c);
+  border-left-color:#e4c477;
+  color:#fff;
+  box-shadow:inset 0 0 18px #0002;
+}
+#buyMenu .cs2-buy-tabs button.active i{color:#e4c477}
+#buyMenu .cs2-buy-catalog{
+  padding:clamp(18px,2.2vw,32px);
+  background:linear-gradient(145deg,#202b34,#18222a 70%);
+}
+#buyMenu .cs2-catalog-heading{
+  margin-bottom:18px;
+  padding-bottom:14px;
+  border-bottom:1px solid #46535d;
+}
+#buyMenu .cs2-catalog-heading small{color:#a6b1bb;letter-spacing:1.8px}
+#buyMenu .cs2-catalog-heading h2{color:#f0f3f5;font-size:clamp(20px,2vw,28px);letter-spacing:1.4px}
+#buyMenu .cs2-catalog-heading>span{color:#8d9ba6}
+#buyMenu .cs2-buy-grid{
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:9px;
+  padding-right:5px;
+}
+#buyMenu .cs2-buy-grid .buy-card{
+  min-height:164px;
+  padding:11px 12px 10px;
+  border:1px solid #46545f;
+  border-radius:2px;
+  background:linear-gradient(145deg,#34414b,#25313a);
+  box-shadow:inset 0 1px #ffffff08,0 4px 12px #0002;
+  color:#e9eef2;
+}
+#buyMenu .cs2-buy-grid .buy-card .slot{color:#8f9da8;font-size:9px}
+#buyMenu .cs2-buy-grid .buy-card .shop-preview{
+  height:88px;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  color:#d5dce0;
+}
+#buyMenu .cs2-buy-grid .buy-card .shop-preview svg{
+  width:100%;
+  height:82px;
+  max-width:190px;
+  filter:drop-shadow(0 5px 5px #0009);
+}
+#buyMenu .cs2-buy-grid .buy-card .item-name{
+  color:#f0f2f4;
+  font-size:12px;
+  font-weight:800;
+  letter-spacing:.2px;
+}
+#buyMenu .cs2-buy-grid .buy-card .price{
+  color:#d8e2a8;
+  font-size:12px;
+  font-weight:800;
+}
+#buyMenu .cs2-buy-grid .buy-card:hover:not(:disabled){
+  transform:translateY(-2px);
+  border-color:#c3ccd2;
+  background:linear-gradient(145deg,#43515c,#303d47);
+}
+#buyMenu .cs2-buy-grid .buy-card.selected{
+  border-color:#e4c477;
+  background:linear-gradient(145deg,#46525a,#303d43);
+  box-shadow:inset 0 0 0 1px #e4c47755,0 5px 16px #0005;
+}
+#buyMenu .cs2-buy-grid .buy-card.unaffordable{opacity:.68}
+#buyMenu .cs2-buy-grid .buy-card.unaffordable .price{color:#d69b88}
+#buyMenu .cs2-buy-grid .buy-card.coming-soon{opacity:.48}
+#buyMenu .buy-message{
+  margin-top:10px;
+  min-height:34px;
+  padding:8px 11px;
+  border:1px solid #3b4852;
+  background:#131b22;
+  color:#b5c0c8;
+}
+#buyMenu .cs2-buy-preview{
+  background:linear-gradient(160deg,#202c35,#131c23);
+  border-left:1px solid #46535d;
+}
+#buyMenu .cs2-preview-top{
+  background:#18222a;
+  border-bottom-color:#46535d;
+  color:#a9b5be;
+}
+#buyMenu .cs2-preview-top b{color:#d8e2a8}
+#buyMenu .cs2-preview-stage{
+  background:radial-gradient(ellipse at 50% 54%,#b4c3ce20,transparent 58%),linear-gradient(145deg,#34434d,#202c35);
+  border-bottom:1px solid #46535d;
+}
+#buyMenu .cs2-preview-glow{background:#d9e3ed20}
+#buyMenu .cs2-preview-art svg{filter:drop-shadow(0 14px 12px #000b)}
+#buyMenu .cs2-preview-info h2{color:#f3f5f6}
+#buyMenu .cs2-preview-info p{color:#aebac3}
+#buyMenu .cs2-preview-price{border-color:#46535d;color:#aab6bf}
+#buyMenu .cs2-preview-price b{color:#dce7b0}
+#buyMenu .cs2-preview-stats span{color:#8d9ba6}
+#buyMenu .cs2-preview-stats b{color:#e2e8ed}
+#buyMenu .cs2-purchase{
+  border:1px solid #e8cf8c;
+  background:linear-gradient(180deg,#e4cb8d,#c4a968);
+  color:#1b2228;
+  box-shadow:0 3px 12px #0004;
+  transition:filter .15s,transform .15s;
+}
+#buyMenu .cs2-purchase:hover:not(:disabled){filter:brightness(1.09);transform:translateY(-1px)}
+#buyMenu .cs2-purchase:disabled{
+  border-color:#56616a;
+  background:#303b44;
+  color:#89949d;
+  box-shadow:none;
+}
+#buyMenu .cs2-buy-footer{
+  background:#0d141a;
+  border-top:1px solid #3c4852;
+  color:#82919d;
+}
+#buyMenu .cs2-buy-footer kbd{border-color:#586570;color:#d0d9df}
+@media(max-width:900px){
+  #buyMenu .cs2-buy-layout{grid-template-columns:128px minmax(0,1fr) 270px}
+  #buyMenu .cs2-buy-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:650px){
+  #buyMenu .cs2-buy-top{grid-template-columns:1fr auto auto}
+  #buyMenu .buy-brand{font-size:13px}
+  #buyMenu .cs2-buy-layout{grid-template-columns:66px minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto}
+  #buyMenu .cs2-buy-tabs{grid-row:1/3}
+  #buyMenu .cs2-buy-catalog{padding:12px 8px}
+  #buyMenu .cs2-buy-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+  #buyMenu .cs2-buy-grid .buy-card{min-height:120px;padding:7px}
+  #buyMenu .cs2-buy-grid .buy-card .shop-preview{height:55px}
+  #buyMenu .cs2-buy-grid .buy-card .shop-preview svg{height:52px}
+  #buyMenu .cs2-buy-preview{grid-column:2;max-height:230px}
+  #buyMenu .cs2-preview-stage{display:none}
+}
