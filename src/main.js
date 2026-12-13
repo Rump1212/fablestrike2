@@ -555,18 +555,18 @@ addEventListener('pointerup',()=>{spawnEditorRightLook=null;});
 renderer.domElement.addEventListener('wheel',e=>{if(!spawnEditorActive)return;e.preventDefault();const dir=new THREE.Vector3();camera.getWorldDirection(dir);camera.position.addScaledVector(dir,e.deltaY>0?2.5:-2.5);},{passive:false});
 addEventListener('keydown',e=>{if(!spawnEditorActive)return;const step=e.shiftKey?2.2:1.0,forward=new THREE.Vector3(-Math.sin(camera.rotation.y),0,-Math.cos(camera.rotation.y)),right=new THREE.Vector3(Math.cos(camera.rotation.y),0,-Math.sin(camera.rotation.y));if(e.code==='KeyW')camera.position.addScaledVector(forward,step);else if(e.code==='KeyS')camera.position.addScaledVector(forward,-step);else if(e.code==='KeyA')camera.position.addScaledVector(right,-step);else if(e.code==='KeyD')camera.position.addScaledVector(right,step);else if(e.code==='KeyQ')camera.position.y+=step;else if(e.code==='KeyE')camera.position.y-=step;else return;e.preventDefault();});
 
-const GAME_DAMAGE = 20; // Единый базовый урон для всех игровых пушек и сторон.
+const GAME_DAMAGE = 20; // Базовый урон ботов по игроку.
 const weaponDefs = {
-  1: { name:'AK-47', mag:30, reserve:90, delay:105, damage:GAME_DAMAGE, reload:1650, spread:.0035 },
-  2: { name:'USP-S', mag:12, reserve:36, delay:230, damage:GAME_DAMAGE, reload:1250, spread:.002 },
-  3: { name:'KNIFE', mag:0, reserve:0, delay:430, damage:GAME_DAMAGE, reload:0, spread:0 },
-  4: { name:'GLOCK-18', mag:20, reserve:120, delay:145, damage:GAME_DAMAGE, reload:1350, spread:.004 },
-  5: { name:'DESERT EAGLE', mag:7, reserve:35, delay:360, damage:GAME_DAMAGE, reload:1750, spread:.006 },
-  6: { name:'UMP-45', mag:25, reserve:100, delay:125, damage:GAME_DAMAGE, reload:1550, spread:.0045 },
-  7: { name:'M4A1-S', mag:25, reserve:75, delay:100, damage:GAME_DAMAGE, reload:1550, spread:.003 },
-  8: { name:'AWP', mag:5, reserve:30, delay:1050, damage:GAME_DAMAGE, reload:2200, spread:.001 },
-  9: { name:'MP7', mag:30, reserve:120, delay:92, damage:GAME_DAMAGE, reload:1450, spread:.004 },
-  10:{ name:'P90', mag:50, reserve:100, delay:78, damage:GAME_DAMAGE, reload:1750, spread:.0045 }
+  1: { name:'AK-47', mag:30, reserve:90, delay:105, damage:36, reload:1650, spread:.0035 },
+  2: { name:'USP-S', mag:12, reserve:36, delay:230, damage:35, reload:1250, spread:.002 },
+  3: { name:'KNIFE', mag:0, reserve:0, delay:430, damage:50, reload:0, spread:0 },
+  4: { name:'GLOCK-18', mag:20, reserve:120, delay:145, damage:30, reload:1350, spread:.004 },
+  5: { name:'DESERT EAGLE', mag:7, reserve:35, delay:360, damage:53, reload:1750, spread:.006 },
+  6: { name:'UMP-45', mag:25, reserve:100, delay:125, damage:35, reload:1550, spread:.0045 },
+  7: { name:'M4A1-S', mag:25, reserve:75, delay:100, damage:33, reload:1550, spread:.003 },
+  8: { name:'AWP', mag:5, reserve:30, delay:1050, damage:115, reload:2200, spread:.001 },
+  9: { name:'MP7', mag:30, reserve:120, delay:92, damage:31, reload:1450, spread:.004 },
+  10:{ name:'P90', mag:50, reserve:100, delay:78, damage:26, reload:1750, spread:.0045 }
 };
 let weapon = 2, ammo = 12, reserve = 36, reloading = false, reloadToken = 0;
 let mouseFireHeld=false;
@@ -869,6 +869,35 @@ const importedWeaponFiles={
   9:'mp7_Ruka.glb',
   10:'p90_Ruka.glb'
 };
+// Реальная загрузка GLB-моделей оружия вместе с руками от первого лица.
+const weaponModelLoader=new GLTFLoader();
+for(const [idText,file] of Object.entries(importedWeaponFiles)){
+  const id=Number(idText);
+  weaponModelLoader.load(
+    new URL('../assets/weapons/'+file,import.meta.url).href,
+    gltf=>{
+      const model=gltf.scene;
+      model.name='firstPersonWeapon_'+id;
+      model.traverse(part=>{
+        if(part.isMesh){
+          part.frustumCulled=false;
+          part.castShadow=false;
+          part.receiveShadow=false;
+          if(part.material){
+            part.material=Array.isArray(part.material)
+              ?part.material.map(material=>{const copy=material.clone();copy.side=THREE.DoubleSide;return copy;})
+              :(()=>{const copy=part.material.clone();copy.side=THREE.DoubleSide;return copy;})();
+          }
+        }
+      });
+      importedWeaponRoot.add(model);
+      importedWeaponModels.set(id,model);
+      syncWeaponModels();
+    },
+    undefined,
+    error=>console.error('Не удалось загрузить модель оружия '+file,error)
+  );
+}
 // Отдельные загрузчики моделей персонажей CT и T.
 const teamModelLoaders={blue:new GLTFLoader(),red:new GLTFLoader()};
 // На планшетах используем встроенных облегчённых персонажей: большие GLB-модели
@@ -1355,7 +1384,7 @@ function shoot(){
     playSound('knife_swing',.65);
     const candidates=bots.filter(b=>b.alive&&b.team===enemyTeam);
     const target=candidates.map(b=>({b,d:camera.position.distanceTo(b.root.position)})).filter(o=>o.d<2.7).sort((a,b)=>a.d-b.d)[0];
-    if(target){target.b.hp=Math.max(0,target.b.hp-GAME_DAMAGE);if(target.b.hp<=0)killBot(target.b);else notify('ПОПАДАНИЕ');}else notify('СЛИШКОМ ДАЛЕКО');
+    if(target){target.b.hp=Math.max(0,target.b.hp-weaponDefs[weapon].damage);if(target.b.hp<=0)killBot(target.b);else notify('ПОПАДАНИЕ');}else notify('СЛИШКОМ ДАЛЕКО');
     return;
   }
   if(ammo<=0){notify('НЕТ ПАТРОНОВ — НАЖМИ R');return;}
@@ -1379,7 +1408,7 @@ function shoot(){
     const remoteTarget=hit.object.userData.playerId;
     if(remoteTarget&&remoteTarget!==window.fableOnlinePlayerId){
       const zone=hit.object===remotePlayers.get(remoteTarget)?.root.children[1]?'head':'body';
-      const damage=weapon===8?100:Math.max(1,Math.round(GAME_DAMAGE*(zone==='head'?2:1)));
+      const damage=Math.max(1,Math.round(weaponDefs[weapon].damage*(zone==='head'?2:1)));
       window.fableOnlineSend?.({type:'action',action:'hit',targetId:remoteTarget,damage,weapon,zone});
       notify('ПОПАДАНИЕ ПО ИГРОКУ');
     }
@@ -1391,7 +1420,7 @@ function shoot(){
         if(zone==='head')playSound('headshot',.32);
         const zoneMultiplier=zone==='head'?3:zone==='legs'?.75:1;
         // Все виды оружия используют одинаковый базовый урон; зона попадания даёт общий множитель.
-        const dealt=weapon===8?100:Math.max(1,Math.round(GAME_DAMAGE*zoneMultiplier));
+        const dealt=Math.max(1,Math.round(weaponDefs[weapon].damage*zoneMultiplier));
         bot.hp=Math.max(0,bot.hp-dealt);
         if(bot.hp<=0)killBot(bot);
       }
