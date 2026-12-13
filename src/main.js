@@ -1294,6 +1294,7 @@ function addMoney(amount){money=Math.max(0,Math.min(MAX_MONEY,money+Math.round(a
 function getKillReward(){const name=weaponDefs[weapon]?.name||'';if(weapon===3||/knife|нож/i.test(name))return 1500;if(/AWP/i.test(name))return 100;if(/UMP|MP7|P90|SMG/i.test(name))return 600;return 300;}
 function awardKillReward(victimTeam){const base=getKillReward();const ctBonus=playerTeam==='blue'&&victimTeam==='red'?50:0;addMoney(base+ctBonus);hudUpdate();notify('УБИЙСТВО · +$'+(base+ctBonus));}
 let velocityY=0, grounded=true, lastShot=0, playerInvulnerableUntil=0;
+let recoilPitch=0,recoilYaw=0,recoilVisualKick=0,shotsInBurst=0,lastRecoilShot=0;
 let noclipEnabled=false;
 let playerMoveBlend=0,playerWalkPhase=0,playerStrafeLean=0;
 let playerAlive=true, spectatorMode=false, spectatorBot=null;
@@ -1559,7 +1560,29 @@ function shoot(){
   lastShot=now;
   window.fableOnlineSend?.({type:'action',action:'fire'});
   if(weapon!==3){
-    // Анимации отдачи временно отключены.
+    const recoilProfiles={
+      1:{pitch:.019,yaw:.006,spread:1.0,recovery:2.0},   // AK-47: сильная вертикальная отдача
+      2:{pitch:.010,yaw:.003,spread:.65,recovery:2.8},  // USP-S
+      4:{pitch:.013,yaw:.004,spread:.8,recovery:2.6},  // Glock
+      5:{pitch:.026,yaw:.008,spread:1.25,recovery:2.0},// Desert Eagle
+      6:{pitch:.012,yaw:.005,spread:.9,recovery:2.5},  // UMP-45
+      7:{pitch:.015,yaw:.004,spread:.8,recovery:2.5},  // M4A1-S
+      8:{pitch:.052,yaw:.002,spread:.35,recovery:1.6}, // AWP
+      9:{pitch:.010,yaw:.004,spread:.85,recovery:2.8},// MP7
+      10:{pitch:.009,yaw:.005,spread:1.0,recovery:2.9}// P90
+    };
+    const profile=recoilProfiles[weapon]||recoilProfiles[2];
+    if(now-lastRecoilShot>260)shotsInBurst=0;
+    shotsInBurst=Math.min(12,shotsInBurst+1);
+    lastRecoilShot=now;
+    const ramp=1+Math.min(1.7,(shotsInBurst-1)*.12);
+    const horizontal=(Math.random()-.5)*2*profile.yaw*ramp;
+    const vertical=profile.pitch*ramp;
+    recoilPitch+=vertical;
+    recoilYaw+=horizontal;
+    recoilVisualKick=Math.min(.18,recoilVisualKick+vertical*1.8);
+    camera.rotation.x=clamp(camera.rotation.x+vertical,-1.25,1.25);
+    camera.rotation.y+=horizontal;
   }
   if(weapon===3){
     playSound('knife_swing',.65);
@@ -1573,10 +1596,16 @@ function shoot(){
   const shotSound=shotSounds[weapon];
   if(shotSound)playSound(shotSound,.72);
   ammo--;saveActiveWeaponAmmo();hudUpdate();
-  const airbornePenalty=grounded?0:0.03;
-  const spread=def.spread+airbornePenalty;
-  // Randomized shot dispersion grows during sustained fire and settles after a pause.
-  raycaster.setFromCamera(new THREE.Vector2((Math.random()-.5)*spread,(Math.random()-.5)*spread),camera);
+  const profileSpread={1:1,2:.65,4:.8,5:1.25,6:.9,7:.8,8:.35,9:.85,10:1};
+  const burstSpread=1+Math.min(2.2,Math.max(0,shotsInBurst-1)*.22);
+  const movementPenalty=(move.forward||move.back||move.left||move.right)?1.9:1;
+  const airbornePenalty=grounded?1:3.2;
+  const crouchBonus=move.crouch?.72:1;
+  const spread=def.spread*(profileSpread[weapon]||1)*burstSpread*movementPenalty*airbornePenalty*crouchBonus;
+  // Circular shot dispersion: sustained fire and movement widen the cone; crouching tightens it.
+  const spreadAngle=Math.random()*Math.PI*2;
+  const spreadRadius=Math.sqrt(Math.random())*spread;
+  raycaster.setFromCamera(new THREE.Vector2(Math.cos(spreadAngle)*spreadRadius,Math.sin(spreadAngle)*spreadRadius),camera);
   raycaster.far=140;
   const parts=[];for(const b of bots)if(b.alive)b.root.traverse(o=>{if(o.isMesh)parts.push(o);});
   const remoteParts=[];for(const remote of remotePlayers.values())remote.root.traverse(o=>{if(o.isMesh)remoteParts.push(o);});
@@ -1878,6 +1907,19 @@ let previous=performance.now(),hudClock=0;
 function animate(now){
   requestAnimationFrame(animate);
   const dt=Math.min((now-previous)/1000,.04);previous=now;
+  if(recoilPitch>0){
+    const recover=Math.min(recoilPitch,dt*(weapon===8?1.6:2.25));
+    camera.rotation.x=Math.max(-1.25,camera.rotation.x-recover);
+    recoilPitch-=recover;
+  }
+  if(Math.abs(recoilYaw)>.0001){
+    const recoverYaw=Math.sign(recoilYaw)*Math.min(Math.abs(recoilYaw),dt*1.8);
+    camera.rotation.y-=recoverYaw;
+    recoilYaw-=recoverYaw;
+  }else recoilYaw=0;
+  recoilVisualKick=Math.max(0,recoilVisualKick-dt*1.8);
+  importedWeaponRoot.position.set(0,-recoilVisualKick*.22,recoilVisualKick*.65);
+  importedWeaponRoot.rotation.x=-recoilVisualKick*.28;
   if(pauseMenuOpen){renderer.render(scene,camera);return;}
   updateOnlinePlayers(dt,now);
   onlineStateClock+=dt;
