@@ -494,8 +494,9 @@ async function loadCustomMap(){
           if(dim.y<1.15||dim.x>size.x*.78||dim.z>size.z*.78)return;
           solids.push({minX:box.min.x,maxX:box.max.x,minZ:box.min.z,maxZ:box.max.z,mesh:object});
         });
-        ctSpawnPoints=[[-25,-6],[-25,0],[-25,6],[-20,-3]];
-        tSpawnPoints=[[25,6],[25,0],[25,-6],[20,3]];
+        ctSpawnPoints=dust2SpawnDefaults.ct.map(p=>[...p]);
+        tSpawnPoints=dust2SpawnDefaults.t.map(p=>[...p]);
+        if(selectedMap==='dust2')loadDust2SpawnSettings();
         scene.background=new THREE.Color(0x9aa8ad);scene.fog=new THREE.Fog(0x9aa8ad,Math.max(55,size.x*.8),Math.max(110,size.x*2));
         resolve();
       }catch(error){customMapPromise=null;reject(error);}
@@ -504,6 +505,20 @@ async function loadCustomMap(){
   return customMapPromise;
 }
 
+// DUST 2 spawn editor: F6 opens draggable team spawn markers.
+let spawnEditorActive=false,spawnEditorPanel=null,spawnEditorMarkers=[],spawnEditorDragging=null;
+const spawnEditorPlane=new THREE.Plane(new THREE.Vector3(0,1,0),0),spawnEditorPointer=new THREE.Vector2(),spawnEditorRay=new THREE.Raycaster();
+const dust2SpawnDefaults={ct:[[-25,-6],[-25,0],[-25,6],[-20,-3]],t:[[25,6],[25,0],[25,-6],[20,3]]};
+function loadDust2SpawnSettings(){try{const s=JSON.parse(localStorage.getItem('dust2SpawnPoints')||'null');if(s&&s.ct?.length===4&&s.t?.length===4){ctSpawnPoints=s.ct.map(p=>[Number(p[0])||0,Number(p[1])||0]);tSpawnPoints=s.t.map(p=>[Number(p[0])||0,Number(p[1])||0]);}}catch{}}
+function saveDust2SpawnSettings(){localStorage.setItem('dust2SpawnPoints',JSON.stringify({ct:ctSpawnPoints,t:tSpawnPoints}));notify('СПАВНЫ СОХРАНЕНЫ В ЭТОМ БРАУЗЕРЕ');}
+function spawnEditorGroundPoint(e){const r=renderer.domElement.getBoundingClientRect();spawnEditorPointer.set(((e.clientX-r.left)/r.width)*2-1,-((e.clientY-r.top)/r.height)*2+1);spawnEditorRay.setFromCamera(spawnEditorPointer,camera);const p=new THREE.Vector3();return spawnEditorRay.ray.intersectPlane(spawnEditorPlane,p)?p:null;}
+function clearSpawnEditorMarkers(){for(const g of spawnEditorMarkers){scene.remove(g);g.traverse(o=>{o.geometry?.dispose();if(o.material)o.material.dispose();});}spawnEditorMarkers=[];}
+function refreshSpawnEditorMarkers(){clearSpawnEditorMarkers();for(const [team,points,color] of [['CT',ctSpawnPoints,0x39a9ff],['T',tSpawnPoints,0xf05a50]])points.forEach((p,index)=>{const g=new THREE.Group(),pole=new THREE.Mesh(new THREE.CylinderGeometry(.055,.075,1.5,8),new THREE.MeshBasicMaterial({color,depthTest:false})),orb=new THREE.Mesh(new THREE.SphereGeometry(.22,12,10),new THREE.MeshBasicMaterial({color,depthTest:false}));pole.position.y=.75;orb.position.y=1.58;g.add(pole,orb);g.position.set(p[0],customMapGroundY(p[0],p[1]),p[1]);g.userData={team,index};g.traverse(o=>o.renderOrder=31);scene.add(g);spawnEditorMarkers.push(g);});}
+function closeSpawnEditor(){spawnEditorActive=false;spawnEditorDragging=null;clearSpawnEditorMarkers();spawnEditorPanel?.remove();spawnEditorPanel=null;if(matchActive&&!matchEnded&&!controls.isLocked)controls.lock();}
+function toggleSpawnEditor(){if(selectedMap!=='dust2'||!matchActive||matchEnded){notify('РЕДАКТОР ДОСТУПЕН В МАТЧЕ НА CS DUST 2');return;}if(spawnEditorActive){closeSpawnEditor();return;}spawnEditorActive=true;controls.unlock();spawnEditorPanel=document.createElement('section');spawnEditorPanel.id='spawnEditorPanel';spawnEditorPanel.innerHTML='<b>РЕДАКТОР СПАВНОВ · CS DUST 2</b><p>Перетаскивай синие маркеры CT и красные T по карте.</p><div class="spawn-editor-legend"><span>● CT</span><span>● T</span></div><div class="spawn-editor-actions"><button data-save>СОХРАНИТЬ</button><button data-reset>СБРОСИТЬ</button><button data-close>ГОТОВО</button></div><small>F6 — закрыть редактор. Сохранение действует в этом браузере.</small>';document.body.append(spawnEditorPanel);spawnEditorPanel.querySelector('[data-save]').addEventListener('click',saveDust2SpawnSettings);spawnEditorPanel.querySelector('[data-reset]').addEventListener('click',()=>{ctSpawnPoints=dust2SpawnDefaults.ct.map(p=>[...p]);tSpawnPoints=dust2SpawnDefaults.t.map(p=>[...p]);refreshSpawnEditorMarkers();});spawnEditorPanel.querySelector('[data-close]').addEventListener('click',closeSpawnEditor);refreshSpawnEditorMarkers();}
+renderer.domElement.addEventListener('pointerdown',e=>{if(!spawnEditorActive||e.button!==0)return;const r=renderer.domElement.getBoundingClientRect();spawnEditorPointer.set(((e.clientX-r.left)/r.width)*2-1,-((e.clientY-r.top)/r.height)*2+1);spawnEditorRay.setFromCamera(spawnEditorPointer,camera);const hit=spawnEditorRay.intersectObjects(spawnEditorMarkers,true)[0];if(hit){let g=hit.object;while(g.parent&&!g.userData.team)g=g.parent;spawnEditorDragging=g;e.preventDefault();}});
+renderer.domElement.addEventListener('pointermove',e=>{if(!spawnEditorActive||!spawnEditorDragging)return;const p=spawnEditorGroundPoint(e);if(!p)return;const {team,index}=spawnEditorDragging.userData,list=team==='CT'?ctSpawnPoints:tSpawnPoints;list[index]=[Number(p.x.toFixed(2)),Number(p.z.toFixed(2))];spawnEditorDragging.position.set(p.x,customMapGroundY(p.x,p.z),p.z);});
+addEventListener('pointerup',()=>{spawnEditorDragging=null;});
 const GAME_DAMAGE = 20; // Единый базовый урон для всех игровых пушек и сторон.
 const weaponDefs = {
   1: { name:'AK-47', mag:30, reserve:90, delay:105, damage:GAME_DAMAGE, reload:1650, spread:.0035 },
@@ -1414,6 +1429,8 @@ $('#pauseSettings').addEventListener('click',()=>{
 controls.addEventListener('lock',()=>{setLoop('menu_music',false);menu.style.display='none';hud.style.display='block';});
 controls.addEventListener('unlock',()=>{setLoop('footsteps',false);if(buyMenuOpen||exitConfirmOpen)return;if(!matchEnded&&!matchActive){leaveGameplayTouchUI();setLoop('menu_music',true,.35);menu.style.display='grid';hud.style.display='none';}});
 addEventListener('keydown',e=>{
+  if(e.code==='F6'){if(!e.repeat)toggleSpawnEditor();return;}
+  if(spawnEditorActive)return;
   if(e.code==='KeyW')move.forward=true;if(e.code==='KeyS')move.back=true;
   if(e.code==='KeyA')move.left=true;if(e.code==='KeyD')move.right=true;
   if(e.code==='ShiftLeft'||e.code==='ShiftRight')move.shift=true;
@@ -1615,7 +1632,7 @@ function animate(now){
   }else if(matchActive&&buySeconds>0){buySeconds=Math.max(0,buySeconds-dt);if(buyMenuOpen)$('#buyTimer').textContent=formatTime(buySeconds);}
   if(matchActive&&buySeconds<=0&&buyMenuOpen){closeBuyMenu();notify('ВРЕМЯ ПОКУПКИ ЗАКОНЧИЛОСЬ');}
   if(aimLabActive&&matchActive&&!matchEnded)updateAimLabTargets(now);
-  if((controls.isLocked||touchControlsActive)&&matchActive&&!matchEnded&&roundFreezeSeconds<=0){
+  if(!spawnEditorActive&&(controls.isLocked||touchControlsActive)&&matchActive&&!matchEnded&&roundFreezeSeconds<=0){
     const forward=Number(move.forward)-Number(move.back),side=Number(move.right)-Number(move.left);
     const movingInput=forward!==0||side!==0;
     const targetMoveBlend=playerAlive&&movingInput?1:0;
@@ -1631,7 +1648,7 @@ function animate(now){
       if(collides(camera.position.x,oldZ))camera.position.x=oldX;
       if(collides(camera.position.x,camera.position.z))camera.position.z=oldZ;
       velocityY-=16*dt;camera.position.y+=velocityY*dt;
-      const floorEye=(selectedMap==='custom'?customMapGroundY(camera.position.x,camera.position.z):0)+(move.crouch?1.12:1.7);
+      const floorEye=(selectedMap==='custom'||selectedMap==='dust2'?customMapGroundY(camera.position.x,camera.position.z):0)+(move.crouch?1.12:1.7);
       if(camera.position.y<floorEye){camera.position.y=floorEye;velocityY=0;grounded=true;}
       if(grounded)camera.position.y+=(floorEye-camera.position.y)*Math.min(1,dt*16);
       if(grounded&&moving)playerWalkPhase+=dt*(move.shift?13:move.crouch?6:9);
