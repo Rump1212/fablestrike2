@@ -333,7 +333,7 @@ document.querySelector('#mapSelectBack').addEventListener('click',closeMapSelect
 async function beginMapLoading(){
   if(loadingGame)return;
   if(gameLoaded){
-    if(selectedMap!==loadedMap){location.reload();return;}
+    if(selectedMap!==loadedMap){sessionStorage.setItem('rebornStartAfterMapReload','1');location.reload();return;}
     try{
       await window.rebornStartMatch();
     }catch(error){
@@ -387,6 +387,10 @@ async function beginMapLoading(){
   }
 }
 window.rebornBeginMapLoading=beginMapLoading;
+if(sessionStorage.getItem('rebornStartAfterMapReload')==='1'){
+  sessionStorage.removeItem('rebornStartAfterMapReload');
+  requestAnimationFrame(()=>beginMapLoading());
+}
 ;
 </script>
 
