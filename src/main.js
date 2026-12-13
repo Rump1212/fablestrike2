@@ -435,6 +435,7 @@ const CUSTOM_MAP_URL='https://fable-strike-api.kvana6200.workers.dev/assets/cust
 let customMapPromise=null;
 let customMapFloorMeshes=[];
 let customMapMainFloor=null;
+let customMapWorldBounds=null;
 const customMapGroundRay=new THREE.Raycaster();
 function customMapGroundY(x,z){
   if((selectedMap!=='custom'&&selectedMap!=='dust2')||!customMapFloorMeshes.length)return 0;
@@ -488,6 +489,7 @@ async function loadCustomMap(){
         const size=bounds.getSize(new THREE.Vector3()),center=bounds.getCenter(new THREE.Vector3());
         if(size.x<8||size.z<8)throw new Error('Карта слишком маленькая: проверь масштаб в Blender');
         mapRoot.position.set(-center.x,-bounds.min.y,-center.z);mapRoot.updateMatrixWorld(true);
+        customMapWorldBounds=new THREE.Box3().setFromObject(model);
         customMapFloorMeshes=[];customMapMainFloor=null;
         const floorCandidates=[];
         model.traverse(object=>{if(object.isMesh&&!object.isSkinnedMesh){object.updateWorldMatrix(true,false);customMapFloorMeshes.push(object);const b=new THREE.Box3().setFromObject(object),d=b.getSize(new THREE.Vector3()),area=d.x*d.z;if(d.y<=1.25&&area>=25)floorCandidates.push({object,box:b,area});}});
@@ -1250,13 +1252,16 @@ function reload(){
   },def.reload);
 }
 function collides(x,z,r=.38){
+  // Imported maps use their measured world bounds, not the fixed bounds of built-in arenas.
+  if(selectedMap==='custom'||selectedMap==='dust2'){
+    if(!customMapWorldBounds)return false;
+    return x<customMapWorldBounds.min.x+r||x>customMapWorldBounds.max.x-r||z<customMapWorldBounds.min.z+r||z>customMapWorldBounds.max.z-r;
+  }
   const mapScale=selectedMap==='sandstone'?.78:1;
   const boundX=selectedMap==='urban'?47.2:38.2*mapScale,boundZ=selectedMap==='urban'?47.2:37.2*mapScale;
   const minX=-boundX,maxX=boundX,minZ=-boundZ,maxZ=boundZ;
   if(x<minX+r||x>maxX-r||z<minZ+r||z>maxZ-r)return true;
-  // Imported GLB collision boxes can cover entire rooms or merged geometry; keep custom maps walkable while their collision data is normalized.
-  if(selectedMap==='custom'||selectedMap==='dust2')return false;
-  return solids.some(s=>x+r>s.minX&&x-r<s.maxX&&z+r>s.minZ&&z-r<s.maxZ);
+    return solids.some(s=>x+r>s.minX&&x-r<s.maxX&&z+r>s.minZ&&z-r<s.maxZ);
 }
 function findBotPath(sx,sz,tx,tz){
   const cell=1.6,min=-48,count=60,total=count*count;
@@ -1680,7 +1685,7 @@ function animate(now){
   }else if(matchActive&&buySeconds>0){buySeconds=Math.max(0,buySeconds-dt);if(buyMenuOpen)$('#buyTimer').textContent=formatTime(buySeconds);}
   if(matchActive&&buySeconds<=0&&buyMenuOpen){closeBuyMenu();notify('ВРЕМЯ ПОКУПКИ ЗАКОНЧИЛОСЬ');}
   if(aimLabActive&&matchActive&&!matchEnded)updateAimLabTargets(now);
-  if(!spawnEditorActive&&(controls.isLocked||touchControlsActive||noclipEnabled)&&matchActive&&!matchEnded&&(roundFreezeSeconds<=0||noclipEnabled)){
+  if(!spawnEditorActive&&(controls.isLocked||touchControlsActive||noclipEnabled||matchActive)&&matchActive&&!matchEnded&&!buyMenuOpen&&!pauseMenuOpen&&!exitConfirmOpen&&(roundFreezeSeconds<=0||noclipEnabled)){
     const forward=Number(move.forward)-Number(move.back),side=Number(move.right)-Number(move.left);
     const movingInput=forward!==0||side!==0||(noclipEnabled&&(move.up||move.down));
     const targetMoveBlend=playerAlive&&movingInput?1:0;
