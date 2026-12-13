@@ -613,6 +613,9 @@ function resetRoundAmmo(newMatch=false){
   else{weapon=2;ammo=ammoPools[2].ammo;reserve=ammoPools[2].reserve;}
 }
 const gun = new THREE.Group();
+// Пустая группа для старых анимаций рук; новые GLB уже содержат собственные руки.
+const arms = new THREE.Group();
+camera.add(arms);
 const gunBody=material(0x24292d,.42),gunEdge=material(0x424a4f,.48),gunMetal=material(0x778087,.38);
 const gripMat=material(0x171b1e),woodMat=material(0x80552f),woodHi=material(0xa07143);
 function gunBox(parent,x,y,z,w,h,d,m,rz=0){
