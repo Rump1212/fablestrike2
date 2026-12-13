@@ -837,17 +837,7 @@ for(const id of [4,5,6,7,8,9,10])createWeaponProp(id);
 const importedWeaponRoot=new THREE.Group();
 camera.add(importedWeaponRoot);
 const importedWeaponModels=new Map();
-const importedWeaponFiles={
-  1:'ak_47_assault_rifle.glb',
-  2:'usp-s__cyrex.glb',
-  3:'m9_bayonet.glb',
-  5:'deagle_sakura.glb',
-  6:'ump-45.glb',
-  7:'m4a1s_counter_strike_2.glb',
-  8:'awp.glb',
-  9:'mp7.glb',
-  10:'p90.glb'
-};
+const importedWeaponFiles={};
 const importedWeaponLoader=new GLTFLoader();
 function fitImportedWeapon(model,id){
   model.updateMatrixWorld(true);
