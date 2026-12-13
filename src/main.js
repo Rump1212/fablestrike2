@@ -1094,6 +1094,7 @@ function addMoney(amount){money=Math.max(0,Math.min(MAX_MONEY,money+Math.round(a
 function getKillReward(){const name=weaponDefs[weapon]?.name||'';if(weapon===3||/knife|нож/i.test(name))return 1500;if(/AWP/i.test(name))return 100;if(/UMP|MP7|P90|SMG/i.test(name))return 600;return 300;}
 function awardKillReward(victimTeam){const base=getKillReward();const ctBonus=playerTeam==='blue'&&victimTeam==='red'?50:0;addMoney(base+ctBonus);hudUpdate();notify('УБИЙСТВО · +$'+(base+ctBonus));}
 let velocityY=0, grounded=true, lastShot=0, playerInvulnerableUntil=0;
+let noclipEnabled=false;
 let playerMoveBlend=0,playerWalkPhase=0,playerStrafeLean=0;
 let playerAlive=true, spectatorMode=false, spectatorBot=null;
 const move={forward:false,back:false,left:false,right:false,shift:false,crouch:false};
@@ -1460,11 +1461,14 @@ controls.addEventListener('unlock',()=>{setLoop('footsteps',false);if(buyMenuOpe
 addEventListener('keydown',e=>{
   if(e.code==='F6'){if(!e.repeat)toggleSpawnEditor();return;}
   if(spawnEditorActive)return;
+  if(e.code==='KeyN'&&!e.repeat&&matchActive&&!matchEnded&&playerAlive){noclipEnabled=!noclipEnabled;velocityY=0;grounded=!noclipEnabled;notify(noclipEnabled?'NOCLIP ВКЛЮЧЁН · N — ВЫКЛЮЧИТЬ':'NOCLIP ВЫКЛЮЧЕН');return;}
   if(e.code==='KeyW')move.forward=true;if(e.code==='KeyS')move.back=true;
   if(e.code==='KeyA')move.left=true;if(e.code==='KeyD')move.right=true;
   if(e.code==='ShiftLeft'||e.code==='ShiftRight')move.shift=true;
   if(e.code==='KeyC')move.crouch=true;
-  if(e.code==='Space'&&grounded&&controls.isLocked&&roundFreezeSeconds<=0){playSound('jump',.55);velocityY=6.2;grounded=false;}
+  if(e.code==='Space'&&noclipEnabled)move.up=true;
+  if((e.code==='ControlLeft'||e.code==='ControlRight')&&noclipEnabled)move.down=true;
+  if(e.code==='Space'&&!noclipEnabled&&grounded&&controls.isLocked&&roundFreezeSeconds<=0){playSound('jump',.55);velocityY=6.2;grounded=false;}
   if(e.code==='KeyB'){if(buyMenuOpen)closeBuyMenu();else openBuyMenu();return;}
   if(e.code==='Escape'&&buyMenuOpen){e.preventDefault();closeBuyMenu();return;}
   if(e.code==='Escape'&&matchActive&&!matchEnded){e.preventDefault();e.stopImmediatePropagation();openExitConfirm();return;}
@@ -1481,6 +1485,8 @@ addEventListener('keyup',e=>{
   if(e.code==='KeyA')move.left=false;if(e.code==='KeyD')move.right=false;
   if(e.code==='ShiftLeft'||e.code==='ShiftRight')move.shift=false;
   if(e.code==='KeyC')move.crouch=false;
+  if(e.code==='Space')move.up=false;
+  if(e.code==='ControlLeft'||e.code==='ControlRight')move.down=false;
 });
 addEventListener('mousedown',e=>{
   if(e.button===2){if(weapon===8)setAwpScope(true);return;}
@@ -1661,9 +1667,9 @@ function animate(now){
   }else if(matchActive&&buySeconds>0){buySeconds=Math.max(0,buySeconds-dt);if(buyMenuOpen)$('#buyTimer').textContent=formatTime(buySeconds);}
   if(matchActive&&buySeconds<=0&&buyMenuOpen){closeBuyMenu();notify('ВРЕМЯ ПОКУПКИ ЗАКОНЧИЛОСЬ');}
   if(aimLabActive&&matchActive&&!matchEnded)updateAimLabTargets(now);
-  if(!spawnEditorActive&&(controls.isLocked||touchControlsActive)&&matchActive&&!matchEnded&&roundFreezeSeconds<=0){
+  if(!spawnEditorActive&&(controls.isLocked||touchControlsActive)&&matchActive&&!matchEnded&&(roundFreezeSeconds<=0||noclipEnabled)){
     const forward=Number(move.forward)-Number(move.back),side=Number(move.right)-Number(move.left);
-    const movingInput=forward!==0||side!==0;
+    const movingInput=forward!==0||side!==0||(noclipEnabled&&(move.up||move.down));
     const targetMoveBlend=playerAlive&&movingInput?1:0;
     playerMoveBlend+=(targetMoveBlend-playerMoveBlend)*Math.min(1,dt*(targetMoveBlend?10:7));
     const speed=(move.crouch?3.1:(move.shift?7.8:5.2))*dt;
@@ -1671,15 +1677,26 @@ function animate(now){
     if(playerAlive){
       const oldX=camera.position.x,oldZ=camera.position.z;
       const moving=movingInput;
-      setLoop('footsteps',moving,.32);
-      if(forward)controls.moveForward(forward/len*speed);
-      if(side)controls.moveRight(side/len*speed);
-      if(collides(camera.position.x,oldZ))camera.position.x=oldX;
-      if(collides(camera.position.x,camera.position.z))camera.position.z=oldZ;
-      velocityY-=16*dt;camera.position.y+=velocityY*dt;
-      const floorEye=((selectedMap==='custom'||selectedMap==='dust2')||selectedMap==='dust2'?customMapGroundY(camera.position.x,camera.position.z):0)+(move.crouch?1.12:1.7);
-      if(camera.position.y<floorEye){camera.position.y=floorEye;velocityY=0;grounded=true;}
-      if(grounded)camera.position.y+=(floorEye-camera.position.y)*Math.min(1,dt*16);
+      setLoop('footsteps',moving&&!noclipEnabled,.32);
+      if(noclipEnabled){
+        const direction=new THREE.Vector3();camera.getWorldDirection(direction);
+        const right=new THREE.Vector3().crossVectors(direction,new THREE.Vector3(0,1,0)).normalize().negate();
+        const flySpeed=(move.shift?18:9)*dt;
+        if(forward)camera.position.addScaledVector(direction,forward/len*flySpeed);
+        if(side)camera.position.addScaledVector(right,side/len*flySpeed);
+        if(move.up)camera.position.y+=flySpeed;
+        if(move.down)camera.position.y-=flySpeed;
+        velocityY=0;grounded=false;
+      }else{
+        if(forward)controls.moveForward(forward/len*speed);
+        if(side)controls.moveRight(side/len*speed);
+        if(collides(camera.position.x,oldZ))camera.position.x=oldX;
+        if(collides(camera.position.x,camera.position.z))camera.position.z=oldZ;
+        velocityY-=16*dt;camera.position.y+=velocityY*dt;
+        const floorEye=((selectedMap==='custom'||selectedMap==='dust2')||selectedMap==='dust2'?customMapGroundY(camera.position.x,camera.position.z):0)+(move.crouch?1.12:1.7);
+        if(camera.position.y<floorEye){camera.position.y=floorEye;velocityY=0;grounded=true;}
+        if(grounded)camera.position.y+=(floorEye-camera.position.y)*Math.min(1,dt*16);
+      }
       if(grounded&&moving)playerWalkPhase+=dt*(move.shift?13:move.crouch?6:9);
       playerStrafeLean+=(side*.035-playerStrafeLean)*Math.min(1,dt*8);
     }
