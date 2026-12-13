@@ -955,6 +955,8 @@ function setTeamCharacterAnimation(bot,name){
   if(bot.currentCharacterAction)bot.currentCharacterAction.fadeOut(.16);
   bot.currentCharacterAction=next;
 }
+// Общий список ботов текущего матча.
+const bots=[];
 // Цвета формы ботов: первые три — CT, остальные — T.
 const botColors=[0x287da8,0x3294bd,0x246b91,0x9d493d,0xb45a43,0x843b35];
 globalThis.makeBot = function makeBot(index, x, z) {
