@@ -609,29 +609,39 @@ document.addEventListener('contextmenu',e=>{if(weapon===8)e.preventDefault();});
 
 const ammoPools={2:{ammo:12,reserve:36}};
 const OWNED_WEAPONS_KEY='fableStrikeMatchWeapons';
+const SELECTED_WEAPON_KEY='fableStrikeSelectedWeapon';
 function readOwnedWeapons(){
   try{
-    const saved=JSON.parse(sessionStorage.getItem(OWNED_WEAPONS_KEY)||'[2]');
-    return new Set([2,...(Array.isArray(saved)?saved:[]).map(Number).filter(id=>id!==3&&weaponDefs[id])]);
+    // Migrate old session inventory and keep ownership across browser restarts.
+    const persistent=JSON.parse(localStorage.getItem(OWNED_WEAPONS_KEY)||'[]');
+    const session=JSON.parse(sessionStorage.getItem(OWNED_WEAPONS_KEY)||'[]');
+    const saved=[...(Array.isArray(persistent)?persistent:[]),...(Array.isArray(session)?session:[])];
+    const owned=new Set([2,...saved.map(Number).filter(id=>id!==3&&weaponDefs[id])]);
+    localStorage.setItem(OWNED_WEAPONS_KEY,JSON.stringify([...owned]));
+    return owned;
   }catch{return new Set([2]);}
 }
 let ownedWeapons=readOwnedWeapons();
 function persistOwnedWeapons(){
-  try{sessionStorage.setItem(OWNED_WEAPONS_KEY,JSON.stringify([...ownedWeapons]));}catch{}
+  const saved=JSON.stringify([...ownedWeapons]);
+  try{localStorage.setItem(OWNED_WEAPONS_KEY,saved);sessionStorage.setItem(OWNED_WEAPONS_KEY,saved);}catch{}
+}
+function readPreferredWeapon(){
+  let preferred=2;
+  try{preferred=Number(localStorage.getItem(SELECTED_WEAPON_KEY))||2;}catch{}
+  return ownedWeapons.has(preferred)&&weaponDefs[preferred]?preferred:2;
 }
 function resetRoundAmmo(newMatch=false){
-  // Инвентарь хранится всю текущую игровую сессию и переживает смену оружия/раунда.
-  // Keep purchased weapons for the whole browser session, including a new match.
+  // Owned weapons persist between rounds, matches and browser restarts.
   ownedWeapons=readOwnedWeapons();
   if(!ownedWeapons.has(2)){ownedWeapons.add(2);persistOwnedWeapons();}
-  if(!ownedWeapons.has(2))ownedWeapons.add(2);
   for(const id of Object.keys(ammoPools))delete ammoPools[id];
   for(const id of ownedWeapons){
     if(id===3)continue;
     const def=weaponDefs[id];
     if(def)ammoPools[id]={ammo:def.mag,reserve:def.reserve};
   }
-  if(newMatch)weapon=2;
+  if(newMatch)weapon=readPreferredWeapon();
   const activePool=ammoPools[weapon];
   if(activePool){ammo=activePool.ammo;reserve=activePool.reserve;}
   else if(weapon===3){ammo=0;reserve=0;}
@@ -1349,7 +1359,7 @@ function setWeapon(n){
   saveActiveWeaponAmmo();
   // Clear only the previous gun's accumulated recoil when changing slots.
   recoilPitch=0;recoilYaw=0;shotsInBurst=0;
-  weapon=n;reloading=false;reloadToken++;if(n!==8)setAwpScope(false);
+  weapon=n;try{localStorage.setItem(SELECTED_WEAPON_KEY,String(n));}catch{}reloading=false;reloadToken++;if(n!==8)setAwpScope(false);
   if(n!==3){
     const def=weaponDefs[n];
     if(!ammoPools[n])ammoPools[n]={ammo:def.mag,reserve:def.reserve};
@@ -1611,7 +1621,7 @@ async function startMatch(){
   }
   setLoop('menu_music',false);
   aimLabActive=selectedMap==='aimlab';aimLabShots=0;aimLabHits=0;aimLabLastShot=0;aimLabWeaponIndex=0;
-  kills=0;deaths=0;health=100;armor=0;money=START_MONEY;lossStreak=0;buySeconds=aimLabActive?0:15;roundFreezeSeconds=aimLabActive?0:6;hasHelmet=false;resetRoundAmmo(true);playerAlive=true;spectatorMode=false;spectatorBot=null;setWeapon(aimLabActive?1:2);syncWeaponModels();matchSeconds=aimLabActive?3600:100;matchEnded=false;matchActive=true;roundNumber=1;roundsBlue=0;roundsRed=0;
+  kills=0;deaths=0;health=100;armor=0;money=START_MONEY;lossStreak=0;buySeconds=aimLabActive?0:15;roundFreezeSeconds=aimLabActive?0:6;hasHelmet=false;resetRoundAmmo(true);playerAlive=true;spectatorMode=false;spectatorBot=null;setWeapon(aimLabActive?1:readPreferredWeapon());syncWeaponModels();matchSeconds=aimLabActive?3600:100;matchEnded=false;matchActive=true;roundNumber=1;roundsBlue=0;roundsRed=0;
   camera.rotation.order='YXZ';camera.rotation.set(0,0,0,'YXZ');
   const p=assignRoundSpawns();camera.position.set(p[0],1.7,p[1]);camera.rotation.y=Number(p[2])||0;hudUpdate();playSound('round_start',.8);
   if(aimLabActive){createAimLabPanel();for(const t of aimLabTargets)resetAimLabTarget(t);notify('AIM LAB · ПОПАДАЙ ПО СВЕТЯЩИМСЯ СФЕРАМ');}else{clearAimLabPanel();notify('ЗАКУПКА · СТАРТ ЧЕРЕЗ 6 СЕКУНД');}
