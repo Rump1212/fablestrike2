@@ -19,6 +19,8 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 document.body.appendChild(renderer.domElement);
 camera.rotation.order = 'YXZ';
 const controls = new PointerLockControls(camera, renderer.domElement);
+// iOS Safari: prevent page-level pinch/double-tap zoom while playing.
+for(const gesture of ['gesturestart','gesturechange','gestureend'])document.addEventListener(gesture,event=>{if(touchControlsActive)event.preventDefault();},{passive:false});
 
 const savedGameSettings=(()=>{try{return {...{sensitivity:0.8,fov:76,graphics:1,tabletMode:(matchMedia('(pointer: coarse)').matches||matchMedia('(max-width: 900px) and (hover: none)').matches)?1:0},...JSON.parse(localStorage.getItem('rebornSettings')||'{}')}}catch{return {sensitivity:0.8,fov:76,graphics:1,tabletMode:0}}})();
 const touchControlsActive = Number(savedGameSettings.tabletMode)===1;
