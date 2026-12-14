@@ -632,7 +632,7 @@ function readPreferredWeapon(){
   return ownedWeapons.has(preferred)&&weaponDefs[preferred]?preferred:2;
 }
 function resetRoundAmmo(newMatch=false){
-  // Owned weapons persist between rounds, matches and browser restarts.
+  // Purchased weapons persist, but every new match starts with the default USP-S.
   ownedWeapons=readOwnedWeapons();
   if(!ownedWeapons.has(2)){ownedWeapons.add(2);persistOwnedWeapons();}
   for(const id of Object.keys(ammoPools))delete ammoPools[id];
@@ -641,7 +641,7 @@ function resetRoundAmmo(newMatch=false){
     const def=weaponDefs[id];
     if(def)ammoPools[id]={ammo:def.mag,reserve:def.reserve};
   }
-  if(newMatch)weapon=readPreferredWeapon();
+  if(newMatch)weapon=2;
   const activePool=ammoPools[weapon];
   if(activePool){ammo=activePool.ammo;reserve=activePool.reserve;}
   else if(weapon===3){ammo=0;reserve=0;}
@@ -1621,7 +1621,7 @@ async function startMatch(){
   }
   setLoop('menu_music',false);
   aimLabActive=selectedMap==='aimlab';aimLabShots=0;aimLabHits=0;aimLabLastShot=0;aimLabWeaponIndex=0;
-  kills=0;deaths=0;health=100;armor=0;money=START_MONEY;lossStreak=0;buySeconds=aimLabActive?0:15;roundFreezeSeconds=aimLabActive?0:6;hasHelmet=false;resetRoundAmmo(true);playerAlive=true;spectatorMode=false;spectatorBot=null;setWeapon(aimLabActive?1:readPreferredWeapon());syncWeaponModels();matchSeconds=aimLabActive?3600:100;matchEnded=false;matchActive=true;roundNumber=1;roundsBlue=0;roundsRed=0;
+  kills=0;deaths=0;health=100;armor=0;money=START_MONEY;lossStreak=0;buySeconds=aimLabActive?0:15;roundFreezeSeconds=aimLabActive?0:6;hasHelmet=false;resetRoundAmmo(true);playerAlive=true;spectatorMode=false;spectatorBot=null;setWeapon(aimLabActive?1:2);syncWeaponModels();matchSeconds=aimLabActive?3600:100;matchEnded=false;matchActive=true;roundNumber=1;roundsBlue=0;roundsRed=0;
   camera.rotation.order='YXZ';camera.rotation.set(0,0,0,'YXZ');
   const p=assignRoundSpawns();camera.position.set(p[0],1.7,p[1]);camera.rotation.y=Number(p[2])||0;hudUpdate();playSound('round_start',.8);
   if(aimLabActive){createAimLabPanel();for(const t of aimLabTargets)resetAimLabTarget(t);notify('AIM LAB · ПОПАДАЙ ПО СВЕТЯЩИМСЯ СФЕРАМ');}else{clearAimLabPanel();notify('ЗАКУПКА · СТАРТ ЧЕРЕЗ 6 СЕКУНД');}
