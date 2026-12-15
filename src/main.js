@@ -1229,7 +1229,7 @@ let money=START_MONEY,lossStreak=0,buySeconds=15,roundFreezeSeconds=6,buyMenuOpe
 function addMoney(amount){money=Math.max(0,Math.min(MAX_MONEY,money+Math.round(amount)));return money;}
 function getKillReward(){const name=weaponDefs[weapon]?.name||'';if(weapon===3||/knife|нож/i.test(name))return 1500;if(/AWP/i.test(name))return 100;if(/UMP|MP7|P90|SMG/i.test(name))return 600;return 300;}
 function awardKillReward(victimTeam){const base=getKillReward();const ctBonus=playerTeam==='blue'&&victimTeam==='red'?50:0;addMoney(base+ctBonus);hudUpdate();notify('УБИЙСТВО · +$'+(base+ctBonus));}
-let velocityY=0, grounded=true, lastShot=0, playerInvulnerableUntil=0;
+let velocityY=0, grounded=true, lastShot=0, playerInvulnerableUntil=0, jumpHeld=false;
 let recoilPitch=0,recoilYaw=0,shotsInBurst=0,lastRecoilShot=0,recoilRecoveryRate=1.8;
 let noclipEnabled=false;
 let playerMoveBlend=0,playerWalkPhase=0,playerStrafeLean=0;
@@ -1700,7 +1700,7 @@ addEventListener('keydown',e=>{
   if(e.code==='KeyC')move.crouch=true;
   if(e.code==='Space'&&noclipEnabled)move.up=true;
   if((e.code==='ControlLeft'||e.code==='ControlRight')&&noclipEnabled)move.down=true;
-  if(e.code==='Space'&&!noclipEnabled&&grounded&&controls.isLocked&&roundFreezeSeconds<=0){playSound('jump',.55);velocityY=6.2;grounded=false;}
+  if(e.code==='Space'&&!noclipEnabled){jumpHeld=true;if(grounded&&controls.isLocked&&roundFreezeSeconds<=0){playSound('jump',.55);velocityY=6.2;grounded=false;}}
   if(e.code==='KeyB'){if(buyMenuOpen)closeBuyMenu();else openBuyMenu();return;}
   if(e.code==='Escape'&&buyMenuOpen){e.preventDefault();closeBuyMenu();return;}
   if(e.code==='Escape'&&matchActive&&!matchEnded){e.preventDefault();e.stopImmediatePropagation();openExitConfirm();return;}
@@ -1717,7 +1717,7 @@ addEventListener('keyup',e=>{
   if(e.code==='KeyA')move.left=false;if(e.code==='KeyD')move.right=false;
   if(e.code==='ShiftLeft'||e.code==='ShiftRight')move.shift=false;
   if(e.code==='KeyC')move.crouch=false;
-  if(e.code==='Space')move.up=false;
+  if(e.code==='Space'){move.up=false;jumpHeld=false;}
   if(e.code==='ControlLeft'||e.code==='ControlRight')move.down=false;
 });
 addEventListener('mousedown',e=>{
@@ -1936,7 +1936,8 @@ function animate(now){
         const playerBodyHeight=move.crouch?1.15:1.8;
         if(collides(camera.position.x,oldZ,.38,playerFeetY,playerBodyHeight))camera.position.x=oldX;
         if(collides(camera.position.x,camera.position.z,.38,playerFeetY,playerBodyHeight))camera.position.z=oldZ;
-        velocityY-=16*dt;camera.position.y+=velocityY*dt;
+        if(!isOnlineMatch&&jumpHeld&&grounded&&playerAlive&&roundFreezeSeconds<=0){playSound('jump',.55);velocityY=6.2;grounded=false;}
+         velocityY-=16*dt;camera.position.y+=velocityY*dt;
         const floorEye=((selectedMap==='custom'||selectedMap==='dust2')||selectedMap==='dust2'?customMapGroundY(camera.position.x,camera.position.z,camera.position.y-(move.crouch?1.12:1.7)):0)+(move.crouch?1.12:1.7);
         if(camera.position.y<floorEye){camera.position.y=floorEye;velocityY=0;grounded=true;}
         if(grounded)camera.position.y+=(floorEye-camera.position.y)*Math.min(1,dt*16);
