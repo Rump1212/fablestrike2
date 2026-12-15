@@ -1230,6 +1230,8 @@ function addMoney(amount){money=Math.max(0,Math.min(MAX_MONEY,money+Math.round(a
 function getKillReward(){const name=weaponDefs[weapon]?.name||'';if(weapon===3||/knife|нож/i.test(name))return 1500;if(/AWP/i.test(name))return 100;if(/UMP|MP7|P90|SMG/i.test(name))return 600;return 300;}
 function awardKillReward(victimTeam){const base=getKillReward();const ctBonus=playerTeam==='blue'&&victimTeam==='red'?50:0;addMoney(base+ctBonus);hudUpdate();notify('УБИЙСТВО · +$'+(base+ctBonus));}
 let velocityY=0, grounded=true, lastShot=0, playerInvulnerableUntil=0, jumpHeld=false;
+let speedHudX=camera.position.x,speedHudZ=camera.position.z,speedHudSmooth=0;
+const speedReadout=$('#speedValue');
 let recoilPitch=0,recoilYaw=0,shotsInBurst=0,lastRecoilShot=0,recoilRecoveryRate=1.8;
 let noclipEnabled=false;
 let playerMoveBlend=0,playerWalkPhase=0,playerStrafeLean=0;
@@ -1958,6 +1960,12 @@ function animate(now){
     knife.rotation.set(0,0,0);
     hudClock+=dt;if(hudClock>.25){hudClock=0;$('#timer').textContent=formatTime(matchSeconds);}
   }
+  const speedDx=camera.position.x-speedHudX,speedDz=camera.position.z-speedHudZ;
+  const measuredSpeed=dt>0?Math.hypot(speedDx,speedDz)/dt:0;
+  speedHudX=camera.position.x;speedHudZ=camera.position.z;
+  const targetSpeed=matchActive&&!matchEnded&&playerAlive&&!pauseMenuOpen?measuredSpeed:0;
+  speedHudSmooth+=(targetSpeed-speedHudSmooth)*Math.min(1,dt*10);
+  if(speedReadout)speedReadout.textContent=String(Math.round(speedHudSmooth));
   renderer.render(scene,camera);
 }
 addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio||1,touchControlsActive?1:1.25));});
